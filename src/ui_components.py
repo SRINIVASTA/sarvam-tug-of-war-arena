@@ -449,7 +449,7 @@ def render_footer() -> None:
         <span class="footer-separator">|</span>
         <a href="https://www.linkedin.com/in/srinivas-t-a-557637119/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
         <span class="footer-separator">•</span>
-        <a href="https://github.io" target="_blank" rel="noopener noreferrer">Website</a>
+        <a href="https://srinivasta.github.io" target="_blank" rel="noopener noreferrer">Website</a>
         <span class="footer-separator">•</span>
         <a href="mailto:tasrinivass@gmail.com">Email</a>
     </div>
