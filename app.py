@@ -8,7 +8,7 @@ from src.sarvam_services import (
     speak_text_b64,
     translate_bilingual,
 )
-from src.ui_components import inject_kiosk_css, render_arena_svg, render_footer
+from src.ui_components import inject_kiosk_css, render_arena_svg, render_footer, render_header
 from src.voice_control import inject_voice_control, sync_voice_params
 
 st.set_page_config(
@@ -175,6 +175,8 @@ sync_voice_params(STREAMS, WIN_OPTIONS)
 inject_voice_control()
 
 lang_code, lang_name, speaker_id = INDIC_LANGUAGES[st.session_state.lang_label]
+
+render_header()
 
 # --- TOP CONTROL BAR (5 Columns) ---
 ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4, ctrl_col5 = st.columns((3.2, 2.2, 1.8, 1.3, 1.5))
