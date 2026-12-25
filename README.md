@@ -4,7 +4,32 @@ An interactive, multilingual split-screen STEM competition arena built with **Py
 
 ## About
 
-Built and maintained by **T A Srinivas (Srinivasta)** at **Tanakala AI Solutions**, this platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
+Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions**, this platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
+
+## Architecture & Match Flow
+
+```mermaid
+flowchart LR
+    A["👩‍🎓 Split-Screen Teams<br/>(Touch + voice_control.py)"] e1@==> B["🖥️ app.py<br/>(Streamlit Gateway)"]
+    B e2@==> C["🧮 src/engine.py<br/>(18 STEM Tracks)"]
+    C e3@==> D["🤖 src/sarvam_services.py<br/>(Translate · Bulbul v4 · 105B)"]
+    D e4@==> E["🏟️ src/ui_components.py<br/>(3D Canvas & Web Audio)"]
+    E e5@==> F["🏆 Live Rope Pull<br/>& CSV Telemetry"]
+
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+
+    style A fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+    style B fill:#0f172a,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+    style C fill:#0f172a,stroke:#34d399,stroke-width:2px,color:#f8fafc
+    style D fill:#0f172a,stroke:#fbbf24,stroke-width:2px,color:#f8fafc
+    style E fill:#0f172a,stroke:#f472b6,stroke-width:2px,color:#f8fafc
+    style F fill:#0f172a,stroke:#a78bfa,stroke-width:2px,color:#f8fafc
+    linkStyle default stroke:#38bdf8,stroke-width:3px
+```
 
 ## Sarvam AI Integrations
 
