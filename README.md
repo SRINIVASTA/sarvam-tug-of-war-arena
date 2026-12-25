@@ -4,7 +4,15 @@ An interactive, multilingual split-screen STEM competition arena built with **Py
 
 ## About
 
-Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com/SRINIVASTA))** at **Tanakala AI Solutions**, this platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
+Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions** for the **Sarvam Year-End Hackathon 2026** (Dec 25–30). This platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
+
+<p align="center">
+  <img src="assets/desktop.png" alt="Sarvam Tug-of-War Arena Desktop Interface" width="85%">
+</p>
+
+<p align="center">
+  <img src="assets/hackathon-badge.png" alt="Sarvam Year-End Hackathon Participant Badge" width="260">
+</p>
 
 ### Architecture & Workflow
 
@@ -73,7 +81,9 @@ flowchart TD
 sarvam-tug-of-war-arena/
 ├── .streamlit/
 │   └── config.toml             # Streamlit UI theme & server settings
-├── src/
+├── assets/
+│   ├── desktop.png             # Split-screen 3D stadium UI screenshot
+│   └── hackathon-badge.png     # Official Sarvam Hackathon participant badge├── src/
 │   ├── engine.py               # Parameterized problem generator (50+ questions/track)
 │   ├── sarvam_services.py      # Cached wrappers for Translate, Bulbul v4 TTS & Sarvam-105B
 │   ├── ui_components.py        # Responsive dark-mode CSS, 3D HTML5 Canvas & Web Audio SFX
