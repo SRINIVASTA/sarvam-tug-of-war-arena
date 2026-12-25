@@ -18,11 +18,12 @@ INDIC_LANGUAGES = {
 
 
 def _get_client() -> SarvamAI | None:
+    """Safely initializes SarvamAI client from Streamlit Secrets or environment."""
     api_key = ""
     try:
         api_key = st.secrets.get("SARVAM_API_KEY", "")
     except Exception:
-        api_key = ""
+        pass
     if not api_key:
         api_key = os.environ.get("SARVAM_API_KEY", "")
     if not api_key:
@@ -32,7 +33,7 @@ def _get_client() -> SarvamAI | None:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def translate_bilingual(question: str, lang_code: str) -> str:
-    """1) Sarvam Translate: Cached Indian language translation for bilingual UI."""
+    """1) Sarvam Translate: Returns cached Indian language translation."""
     if lang_code == "en-IN":
         return ""
     client = _get_client()
@@ -52,10 +53,10 @@ def translate_bilingual(question: str, lang_code: str) -> str:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_ai_solution(question: str, answer: str, lang_name: str) -> str:
-    """2) Sarvam-105B: On-demand 2-line step-by-step bilingual explanation."""
+    """2) Sarvam-105B: On-demand 2-line step-by-step explanation."""
     client = _get_client()
     if not client:
-        return "Add SARVAM_API_KEY in .streamlit/secrets.toml to enable AI Tutor."
+        return "Add SARVAM_API_KEY in Streamlit Secrets to enable AI Tutor."
     try:
         prompt = (
             f"Solve '{question}' -> Answer: '{answer}'. "
@@ -67,12 +68,12 @@ def get_ai_solution(question: str, answer: str, lang_name: str) -> str:
         )
         return res.choices[0].message.content
     except Exception as e:
-        return f"AI Tutor unavailable: {e}"
+        return f"Tutor unavailable: {e}"
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def speak_text_b64(text: str, lang_code: str) -> str | None:
-    """3) Bulbul TTS: Generates base64 WAV audio only when clicked."""
+    """3) Bulbul TTS: Generates compact base64 WAV audio only when clicked."""
     client = _get_client()
     if not client:
         return None
