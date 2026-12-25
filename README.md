@@ -4,7 +4,7 @@ An interactive, multilingual split-screen STEM competition arena built with **Py
 
 ## About
 
-Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions**, this platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
+Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com/SRINIVASTA))** at **Tanakala AI Solutions**, this platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
 
 ### Architecture & Workflow
 
@@ -52,20 +52,12 @@ flowchart TD
     e14@{ animate: true }
 ```
 
-## Sarvam AI Integrations
+## Key Capabilities & Sarvam AI Integrations
 
 - **Sarvam Translate (`sarvam-translate:v1`)**: Translates questions on the fly into Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, and Odia for bilingual display.
 - **Bulbul v4 Flash (`bulbul:v4-flash`)**: Reads questions aloud (`🔊 Read`) using native Indian speaker voices (`kavitha_te_narration`, `shruti_hi_edtech`, `gokul_ta_narration`, `suchitra_kn_narration`, `payal_en_edtech`).
 - **Sarvam-105B (`sarvam-105b`)**: Provides an on-demand bilingual AI Tutor (`💡 AI Step`) that explains step-by-step solutions in simple code-mixed Indian languages and English.
-
-## Modules in This Repo
-
-- `app.py`: Split-screen Streamlit interface, bilingual question cards, match telemetry, and CSV export.
-- `src/engine.py`: Parameterized problem generator covering 18 tracks (50+ unique non-repeating questions per track).
-- `src/sarvam_services.py`: Cached wrappers for Sarvam Translate, Bulbul v4 Flash TTS, and Sarvam-105B explanations.
-- `src/ui_components.py`: Responsive dark-mode CSS, 3D HTML5 Canvas arena with Web Audio sound effects, and header/footer bars.
-- `src/voice_control.py`: Hands-free Web Speech API voice controller for selecting streams, languages, read-aloud, AI hints, and answers.
-- `tests/test_engine.py`: Automated pytest suite validating all 18 tracks, 3D arena rendering, and Sarvam fallback behavior.
+- **3D Perspective Stadium & Hands-Free Control**: Combines a dark-mode split-screen battle UI, HTML5 Canvas rope physics, Web Audio sound effects, Web Speech API voice commands, and CSV match telemetry export.
 
 ## 18 Curriculum & Competitive Tracks
 
@@ -74,3 +66,90 @@ flowchart TD
 - **Competitive Exams**: EAPCET / JEE, GATE, RRB / SSC / Banking Aptitude
 - **B.Tech Branches**: CSE / IT, ECE / EEE, Mechanical, Civil, AI & Data Science
 - **Bharat Specials**: Bilingual Real-Life Word Problems (UPI, GST, Travel) & Vedic Maths Tricks
+
+## Repository Structure
+
+```text
+sarvam-tug-of-war-arena/
+├── .streamlit/
+│   └── config.toml             # Streamlit UI theme & server settings
+├── src/
+│   ├── engine.py               # Parameterized problem generator (50+ questions/track)
+│   ├── sarvam_services.py      # Cached wrappers for Translate, Bulbul v4 TTS & Sarvam-105B
+│   ├── ui_components.py        # Responsive dark-mode CSS, 3D HTML5 Canvas & Web Audio SFX
+│   └── voice_control.py        # Hands-free Web Speech API voice controller
+├── tests/
+│   └── test_engine.py          # Automated pytest suite for tracks, 3D arena & fallbacks
+├── .gitignore
+├── LICENSE                     # MIT License
+├── README.md
+├── app.py                      # Main split-screen Streamlit arena & CSV telemetry export
+└── requirements.txt            # Python dependencies
+```
+
+## Installation & Local Setup
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com
+cd sarvam-tug-of-war-arena
+```
+
+### 2. Set up Python environment
+
+```bash
+# Create virtual environment
+python -m venv venv
+
+# Activate on Windows
+venv\Scripts\activate
+
+# Activate on macOS / Linux
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 3. Configure environment variables
+
+Create a `.env` file (or `.streamlit/secrets.toml`) in the root directory and add your Sarvam AI API key:
+
+```env
+SARVAM_API_KEY=your_actual_sarvam_api_key_here
+```
+
+### 4. Launch the application
+
+```bash
+streamlit run app.py
+```
+
+Open your browser and navigate to `http://localhost:8501`. *(To run the automated test suite, execute `pytest` in your terminal.)*
+
+## License
+
+This repository is licensed under the MIT License — Copyright (c) 2026 [SRINIVASTA](https://github.com/SRINIVASTA).
+
+## Disclaimer
+
+This project is built for educational practice, classroom gamification, and competitive exam preparation. Users should verify AI-generated step-by-step explanations and translations for academic accuracy.
+
+## ⭐ Support & Contribution
+
+If you clone, test, or build upon this repository, please consider giving it a **Star (⭐)** on GitHub—it helps others discover the project and supports continued development.
+
+* **Found a bug or have an idea?** Open an [Issue](https://github.com).
+* **Want to improve the code?** Feel free to **Fork** this repository and submit a Pull Request.
+* **Lead Architect & Developer:** [T A Srinivas (Srinivasta)](https://github.com/SRINIVASTA)
+
+### 🌐 Let’s Connect
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/srinivas-t-a-557637119/)
+[![Kaggle](https://img.shields.io/badge/Kaggle-20BEFF?style=for-the-badge&logo=kaggle&logoColor=white)](https://www.kaggle.com/srinivasta)
+[![Email](https://img.shields.io/badge/Email-D14836?style=for-the-badge&logo=gmail&logoColor=white)](mailto:tasrinivass@gmail.com)
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/SRINIVASTA)
+[![Website](https://img.shields.io/badge/Website-000000?style=for-the-badge&logo=website&logoColor=white)](https://srinivasta.github.io)
+
+💡 *Engineered with multilingual generative AI and real-time 3D canvas physics to transform STEM learning into an interactive team battle.*
