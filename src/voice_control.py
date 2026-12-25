@@ -24,11 +24,9 @@ DEFAULT_STREAMS = (
 
 DEFAULT_WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
-
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
     st.session_state["_voice_streams"] = tuple(streams)
     st.session_state["_voice_win_options"] = tuple(win_options)
-
 
 def inject_voice_control() -> None:
     voice_html = r"""
@@ -55,7 +53,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A option B"</b> • <b>"Team B C"</b> • <b>"Select Vedic"</b> • <b>"Select 10 questions"</b> • <b>"Reset"</b>';
+        guide.innerHTML = '💡 Say: <b>"Team A option B"</b> • <b>"Team A Read"</b> • <b>"Team B AI Step"</b> • <b>"Select Telugu"</b> • <b>"English only"</b>';
         Object.assign(guide.style, {
             display: 'none', background: 'rgba(15, 23, 42, 0.94)', color: '#e2e8f0',
             border: '1px solid #38bdf8', borderRadius: '50px', padding: '6px 14px',
@@ -122,6 +120,20 @@ def inject_voice_control() -> None:
             "Vedic Maths & Speed Calculation Tricks"
         ];
 
+        const langLabels = [
+            "English Only",
+            "English + Telugu (తెలుగు)",
+            "English + Hindi (हिन्दी)",
+            "English + Tamil (தமிழ்)",
+            "English + Kannada (ಕನ್ನಡ)",
+            "English + Malayalam (മലയാളം)",
+            "English + Marathi (मराठी)",
+            "English + Bengali (বাংলা)",
+            "English + Gujarati (ગુજરાતી)",
+            "English + Punjabi (ਪੰਜਾਬੀ)",
+            "English + Odia (ଓଡ଼ିଆ)"
+        ];
+
         const winLabels = [
             "3 Questions / Team", "5 Questions / Team", "7 Questions / Team",
             "10 Questions / Team", "20 Questions / Team", "50 Questions / Team"
@@ -148,10 +160,27 @@ def inject_voice_control() -> None:
             { keys: ["vedic", "speed calculation", "trick"], idx: 17 }
         ];
 
+        const langKeywords = [
+            { keys: ["telugu"], idx: 1 },
+            { keys: ["hindi"], idx: 2 },
+            { keys: ["tamil"], idx: 3 },
+            { keys: ["kannada"], idx: 4 },
+            { keys: ["malayalam"], idx: 5 },
+            { keys: ["marathi"], idx: 6 },
+            { keys: ["bengali", "bangla"], idx: 7 },
+            { keys: ["gujarati"], idx: 8 },
+            { keys: ["punjabi"], idx: 9 },
+            { keys: ["odia", "oriya"], idx: 10 },
+            { keys: ["english only", "only english", "english"], idx: 0 }
+        ];
+
         const winOptions = new Array(3, 5, 7, 10, 20, 50);
 
         function selectStreamlitOption(boxIndex, optionIndex) {
-            const targetText = boxIndex === 0 ? streamLabels[optionIndex] : winLabels[optionIndex];
+            let targetText = null;
+            if (boxIndex === 0) targetText = streamLabels[optionIndex];
+            else if (boxIndex === 1) targetText = langLabels[optionIndex];
+            else if (boxIndex === 2) targetText = winLabels[optionIndex];
             if (!targetText) return;
 
             const getPopovers = () => Array.from(parentDoc.querySelectorAll('button')).filter(b => {
@@ -221,15 +250,26 @@ def inject_voice_control() -> None:
                         if (qIdx !== -1) selectStreamlitOption(2, qIdx);
                     }
                 } else {
+                    // Check Language Selection ("Select Telugu", "English + Hindi", "English only")
+                    let foundLangIdx = -1;
+                    if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|read|step|hint)\b/.test(sp)) {
+                        for (let item of langKeywords) {
+                            if (item.keys.some(k => sp.includes(k))) { foundLangIdx = item.idx; break; }
+                        }
+                    }
+
+                    // Check Stream Selection
                     let foundIdx = -1;
-                    if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|answer)\b/.test(sp)) {
+                    if (foundLangIdx === -1 && !/\b(team a|team alpha|team 1|team b|team omega|team 2|answer|read|step|hint)\b/.test(sp)) {
                         const cleanStreamSp = sp.replace(/\b(select|choose|pick|open|change|switch|stream|dropdown|menu|to)\b/g, " ").trim();
                         for (let item of streamKeywords) {
                             if (item.keys.some(k => cleanStreamSp.includes(k))) { foundIdx = item.idx; break; }
                         }
                     }
 
-                    if (foundIdx !== -1) {
+                    if (foundLangIdx !== -1) {
+                        selectStreamlitOption(1, foundLangIdx);
+                    } else if (foundIdx !== -1) {
                         selectStreamlitOption(0, foundIdx);
                     } else {
                         let side = "any";
@@ -240,6 +280,9 @@ def inject_voice_control() -> None:
                             side = "right";
                             sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "");
                         }
+
+                        const wantsRead = /\b(read|speak|audio|voice|aloud|listen)\b/.test(sp);
+                        const wantsAiStep = /\b(ai step|step|hint|explain|solution|help|tutor)\b/.test(sp);
 
                         sp = sp.replace(/\b(the|answer|is|equals|equal|option|choice|select|click)\b/g, "").trim();
 
@@ -263,6 +306,15 @@ def inject_voice_control() -> None:
                             const isLeft = (r.left + r.width / 2) < half;
                             if (side === "left" && !isLeft) continue;
                             if (side === "right" && isLeft) continue;
+
+                            if (wantsRead && lbl.includes("read")) {
+                                b.click();
+                                break;
+                            }
+                            if (wantsAiStep && lbl.includes("ai step")) {
+                                b.click();
+                                break;
+                            }
 
                             const valueOnly = lbl.replace(/^[a-d]\)\s*/, "");
                             if (
