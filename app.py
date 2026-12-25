@@ -174,7 +174,7 @@ init_session()
 sync_voice_params(STREAMS, WIN_OPTIONS)
 inject_voice_control()
 
-lang_code, lang_name = INDIC_LANGUAGES[st.session_state.lang_label]
+lang_code, lang_name, speaker_id = INDIC_LANGUAGES[st.session_state.lang_label]
 
 # --- TOP CONTROL BAR (5 Columns) ---
 ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4, ctrl_col5 = st.columns((3.2, 2.2, 1.8, 1.3, 1.5))
@@ -247,11 +247,11 @@ def render_sarvam_tools(team_key: str, prob: MathProblem) -> None:
     with t1:
         if st.button("🔊 Read", key=f"tts_{team_key}", use_container_width=True):
             spoken = translate_bilingual(prob.question, lang_code) or prob.question
-            audio_b64 = speak_text_b64(spoken, lang_code)
+            audio_b64 = speak_text_b64(spoken, lang_code, speaker_id)
             if audio_b64:
                 st.audio(f"data:audio/wav;base64,{audio_b64}", autoplay=True)
             else:
-                st.caption("Add SARVAM_API_KEY in Secrets for Bulbul voice.")
+                st.caption("Add SARVAM_API_KEY in Secrets for Bulbul v4 voice.")
     with t2:
         if st.button("💡 AI Step", key=f"ai_{team_key}", use_container_width=True):
             st.info(get_ai_solution(prob.question, prob.answer, lang_name))
