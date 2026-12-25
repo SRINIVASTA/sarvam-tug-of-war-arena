@@ -6,29 +6,50 @@ An interactive, multilingual split-screen STEM competition arena built with **Py
 
 Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions**, this platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
 
-## Architecture & Match Flow
+### Architecture & Workflow
 
 ```mermaid
-flowchart LR
-    A["👩‍🎓 Split-Screen Teams<br/>(Touch + voice_control.py)"] e1@==> B["🖥️ app.py<br/>(Streamlit Gateway)"]
-    B e2@==> C["🧮 src/engine.py<br/>(18 STEM Tracks)"]
-    C e3@==> D["🤖 src/sarvam_services.py<br/>(Translate · Bulbul v4 · 105B)"]
-    D e4@==> E["🏟️ src/ui_components.py<br/>(3D Canvas & Web Audio)"]
-    E e5@==> F["🏆 Live Rope Pull<br/>& CSV Telemetry"]
+flowchart TD
+    subgraph User_Interface_Layer["User Interface Layer - Localhost 8501"]
+        A["app.py - Split-Screen Streamlit Gateway"] e1@-->|"Voice or Touch Input"| B{"Arena Input Router"}
+        V["src/voice_control.py - Web Speech API"] e2@-->|"Hands-Free Commands"| A
+    end
+
+    subgraph Problem_Engine_Layer["Problem Engine Layer - 18 Academic Tracks"]
+        B e3@-->|"Select Stream & Difficulty"| C["src/engine.py - Parameterized Generator"]
+        C e4@-->|"50+ Non-Repeating Questions"| D["Bilingual Question Card State"]
+    end
+
+    subgraph Sarvam_AI_Layer["Sarvam AI Integration Layer - Cached Wrappers"]
+        D e5@-->|"Translate to 10 Indian Languages"| E["sarvam-translate:v1"]
+        D e6@-->|"Read Question Aloud"| F["bulbul:v4-flash - Native TTS"]
+        D e7@-->|"Request Step-by-Step Hint"| G["sarvam-105b - Bilingual AI Tutor"]
+    end
+
+    subgraph Arena_Rendering_Layer["3D Stadium & Telemetry Layer"]
+        D e8@-->|"Team Answer & Rope Physics"| H["src/ui_components.py - 3D HTML5 Canvas"]
+        E e9@-->|"Bilingual Text"| H
+        F e10@-->|"Native Speaker Audio"| H
+        G e11@-->|"Code-Mixed Explanation"| H
+        H e12@-->|"Web Audio SFX & Score"| I{"Match Status"}
+        I e13@-->|"Next Round"| C
+        I e14@-->|"Match Complete"| J["CSV Telemetry & Results Export"]
+    end
 
     e1@{ animate: true }
     e2@{ animate: true }
     e3@{ animate: true }
     e4@{ animate: true }
     e5@{ animate: true }
-
-    style A fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
-    style B fill:#0f172a,stroke:#818cf8,stroke-width:2px,color:#f8fafc
-    style C fill:#0f172a,stroke:#34d399,stroke-width:2px,color:#f8fafc
-    style D fill:#0f172a,stroke:#fbbf24,stroke-width:2px,color:#f8fafc
-    style E fill:#0f172a,stroke:#f472b6,stroke-width:2px,color:#f8fafc
-    style F fill:#0f172a,stroke:#a78bfa,stroke-width:2px,color:#f8fafc
-    linkStyle default stroke:#38bdf8,stroke-width:3px
+    e6@{ animate: true }
+    e7@{ animate: true }
+    e8@{ animate: true }
+    e9@{ animate: true }
+    e10@{ animate: true }
+    e11@{ animate: true }
+    e12@{ animate: true }
+    e13@{ animate: true }
+    e14@{ animate: true }
 ```
 
 ## Sarvam AI Integrations
