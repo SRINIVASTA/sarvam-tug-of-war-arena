@@ -8,7 +8,7 @@ An interactive, multilingual split-screen STEM competition arena built with **Py
 - **Supported Languages (10):** Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia
 
 ### Watch the Demo Walkthrough
-[![Watch Sarvam Tug-of-War Arena Demo](https://youtube.com)](https://youtu.be/U-Uhpo4_A_c)
+[![Watch Sarvam Tug-of-War Arena Demo](https://img.youtube.com/vi/U-Uhpo4_A_c/hqdefault.jpg)](https://youtu.be/U-Uhpo4_A_c)
 
 ## About
 
