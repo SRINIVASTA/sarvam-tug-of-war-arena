@@ -105,6 +105,17 @@ def inject_kiosk_css() -> None:
             color: #94a3b8; text-align: center;
             z-index: 9999; backdrop-filter: blur(6px);
         }
+        /* Vertical scroll & footer clearance */
+        html, body, .stApp, [data-testid="stAppViewContainer"], section.main {
+            overflow-y: auto !important;
+            overflow-x: hidden !important;
+            scroll-padding-bottom: 64px !important;
+        }
+        .main .block-container::after {
+            content: "";
+            display: block;
+            height: 64px;
+        }
         </style>
         """,
         unsafe_allow_html=True,
