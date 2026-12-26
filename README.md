@@ -2,6 +2,14 @@
 
 An interactive, multilingual split-screen STEM competition arena built with **Python**, **Streamlit**, and **Sarvam AI** for the **Sarvam Year-End Hackathon 2026**. Two teams compete head-to-head on a 3D perspective stadium canvas across **18 Indian academic & competitive tracks** in **English + 10 Indian Languages**.
 
+## Live Links & Demo
+
+- **Live App:** [Launch Sarvam Tug-of-War Arena](https://sarvam-tug-of-war-arena-xomwrmpdfaehkunvkyfizy.streamlit.app/)
+- **Supported Languages (10):** Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia
+
+### Watch the Demo Walkthrough
+[![Watch Sarvam Tug-of-War Arena Demo](https://youtube.com)](https://youtu.be/U-Uhpo4_A_c)
+
 ## About
 
 Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions** for the **Sarvam Year-End Hackathon 2026** (Dec 25–30). This platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
