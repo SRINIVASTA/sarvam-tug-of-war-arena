@@ -104,21 +104,51 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
     )
     chat_res = client.chat.completions(
         model="sarvam-105b",
-        messages=[{"role": "user", "content": prompt}],
+        messages=[
+            {
+                "role": "system",
+                "content": "You are a JSON extractor. Output ONLY a valid JSON array. No markdown, no explanation.",
+            },
+            {"role": "user", "content": prompt},
+        ],
         temperature=0.1,
-        reasoning_effort="low",
+        max_tokens=2048,
     )
     msg = chat_res.choices[0].message
     raw = (getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "").strip()
 
-    if not raw:
-        raise ValueError("Sarvam-105B returned an empty response. Please try again.")
-
     start = raw.find("[")
     end = raw.rfind("]") + 1
     if start != -1 and end > start:
-        raw = raw[start:end]
-    return json.loads(raw)
+        try:
+            parsed = json.loads(raw[start:end])
+            if isinstance(parsed, list) and parsed:
+                return parsed
+        except json.JSONDecodeError:
+            pass
+
+    # Fallback: Split extracted PDF lines into question cards if model output wasn't strict JSON
+    import re
+    blocks = re.split(r"\n(?=\d+[\.\)]\s)", extracted_text.strip())
+    fallback_qs = []
+    for blk in blocks:
+        clean_blk = " ".join(blk.split())
+        if len(clean_blk) > 15:
+            fallback_qs.append(
+                {
+                    "question": clean_blk[:350],
+                    "answer": "Verify with AI Tutor",
+                    "hint": "Review the options or key terms in the question.",
+                }
+            )
+        if len(fallback_qs) >= 10:
+            break
+
+    if fallback_qs:
+        return fallback_qs
+
+    raise ValueError("Could not structure questions from this PDF. Please try another exam PDF.")
+
 
 def transcribe_team_voice(
     audio_bytes: bytes,
@@ -193,6 +223,7 @@ def generate_conversational_tutor_reply(
     res = client.chat.completions(model=model, messages=messages)
     msg = res.choices[0].message
     return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
+
 
 def translate_with_model(
     text: str,
