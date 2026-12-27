@@ -173,10 +173,12 @@ def handle_answer(team: str, selected: str) -> None:
 init_session()
 render_header()
 
-arena_mode = st.sidebar.radio(
+arena_mode = st.radio(
     "🎮 Arena Mode",
     ["⚡ Classic Mode (18 Tracks)", "🚀 AI Pro Mode (11 Sarvam Models)"],
     index=0,
+    horizontal=True,
+    label_visibility="collapsed",
 )
 
 if arena_mode == "🚀 AI Pro Mode (11 Sarvam Models)":
