@@ -268,8 +268,10 @@ def render_pro_mode() -> None:
         if has_questions
         else "📂 Step 1: Upload Exam PDF or Problem Screenshot to Start"
     )
+    open_uploader = (not has_questions) or st.session_state.pro_force_upload_open
+    st.session_state.pro_force_upload_open = False
 
-    with st.expander(uploader_label, expanded=not has_questions):
+    with st.expander(uploader_label, expanded=open_uploader):
         col_up1, col_up2 = st.columns(2)
         with col_up1:
             pdf_file = st.file_uploader("📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)", type=["pdf"])
