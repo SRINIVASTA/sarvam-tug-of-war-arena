@@ -199,24 +199,26 @@ def verify_spoken_answer(
     question: str,
     expected_answer: str,
     spoken_text: str,
-    threshold: float = 0.75,
+    threshold: float = 0.70,
 ) -> tuple[bool, float]:
     """Uses Sarvam Prism (~44ms) to verify if spoken text matches the solution."""
     client = get_client()
-    decision = client.decisions.create(
+    response = client.decisions.create(
         model="sarvam-prism",
-        prompt=(
+        state=(
             f"Question: {question}\n"
             f"Correct Answer: {expected_answer}\n"
-            f"Student Spoken Answer: {spoken_text}\n"
-            "Does the student's spoken answer mathematically or factually match the correct answer?"
+            f"Student Spoken Answer (may be in English or an Indian language like 'Option B' / 'ఆప్షన్ బి'): {spoken_text}"
         ),
-        choices=["yes", "no"],
+        questions={
+            "is_match": {
+                "type": "noul",
+                "instructions": "Does the student's spoken answer match the correct answer or correct option letter?",
+            }
+        },
     )
-    top_choice = decision.choice
-    confidence = decision.confidence
-    return (top_choice == "yes" and confidence >= threshold), confidence
-
+    prob_yes = float(response.answers["is_match"].noul)
+    return (prob_yes >= threshold), prob_yes
 
 def generate_conversational_tutor_reply(
     messages: list[dict],
