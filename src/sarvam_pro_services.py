@@ -46,19 +46,59 @@ def _doc_ai_parse_to_markdown(
 
 @st.cache_data(show_spinner="Parsing exam PDF with Sarvam Document AI...")
 def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
-    """Extracts MCQs/math questions and answers from an uploaded PDF."""
+    """Extracts MCQs/exam questions from any PDF with automatic page-limit fallback."""
     client = get_client()
-    extracted_text = _doc_ai_parse_to_markdown(
-        client=client,
-        file_bytes=pdf_bytes,
-        filename=filename,
-        mime_type="application/pdf",
-        language="en-IN",
-        poll_interval=3.0,
-    )
+    extracted_text = ""
 
+    # 1. Trim large PDFs to first 10 pages if pypdf is installed
+    trimmed_bytes = pdf_bytes
+    try:
+        from pypdf import PdfReader, PdfWriter
+
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if len(reader.pages) > 10:
+            writer = PdfWriter()
+            for page in reader.pages[:10]:
+                writer.add_page(page)
+            buf = io.BytesIO()
+            writer.write(buf)
+            trimmed_bytes = buf.getvalue()
+    except Exception:
+        pass
+
+    # 2. Primary: Sarvam Document AI (Vision 2.1)
+    try:
+        extracted_text = _doc_ai_parse_to_markdown(
+            client=client,
+            file_bytes=trimmed_bytes,
+            filename=filename,
+            mime_type="application/pdf",
+            language="en-IN",
+            poll_interval=2.5,
+        )
+    except Exception:
+        # 3. Fallback: Pure-Python PDF text stream extractor if PDF exceeds 20 pages without pypdf
+        import re
+        import zlib
+
+        chunks = []
+        for stream in re.findall(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, flags=re.S):
+            try:
+                decompressed = zlib.decompress(stream)
+                texts = re.findall(rb"\(([^()]{2,200})\)", decompressed)
+                if texts:
+                    chunks.append(" ".join(t.decode("latin-1", errors="ignore") for t in texts))
+            except Exception:
+                continue
+        extracted_text = "\n".join(chunks)
+
+    if not extracted_text.strip():
+        raise ValueError("Could not extract readable text from this PDF. Try a smaller or clearer PDF.")
+
+    # 4. Structure into Arena question cards via Sarvam-105B
     prompt = (
-        "Extract up to 10 math/STEM questions and their exact short answers from this text. "
+        "Extract up to 10 exam questions, MCQs, or STEM problems and their exact short answers from this text. "
+        "If answer keys are missing, determine the correct short answer yourself. "
         "Return ONLY a valid JSON list of objects with keys: 'question', 'answer', 'hint'.\n\n"
         f"{extracted_text[:6000]}"
     )
@@ -67,15 +107,12 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
         messages=[{"role": "user", "content": prompt}],
         temperature=0.1,
     )
-    raw_json = (
-        chat_res.choices[0]
-        .message.content.strip()
-        .removeprefix("```json")
-        .removeprefix("```")
-        .removesuffix("```")
-        .strip()
-    )
-    return json.loads(raw_json)
+    raw = chat_res.choices[0].message.content.strip()
+    start = raw.find("[")
+    end = raw.rfind("]") + 1
+    if start != -1 and end > start:
+        raw = raw[start:end]
+    return json.loads(raw)
 
 
 def transcribe_team_voice(
