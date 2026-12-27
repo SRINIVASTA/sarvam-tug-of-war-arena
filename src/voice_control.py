@@ -53,7 +53,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A option B"</b> • <b>"Team A Read"</b> • <b>"Team B AI Step"</b> • <b>"Select Telugu"</b> • <b>"English only"</b>';
+        guide.innerHTML = '💡 Say: <b>"Select Telugu"</b> • <b>"10 questions"</b> • <b>"Upload PDF"</b> • <b>"Team A option B"</b> • <b>"Reset"</b> • <b>"CSV"</b>';
         Object.assign(guide.style, {
             display: 'none', background: 'rgba(15, 23, 42, 0.94)', color: '#e2e8f0',
             border: '1px solid #38bdf8', borderRadius: '50px', padding: '6px 14px',
@@ -174,7 +174,21 @@ def inject_voice_control() -> None:
             { keys: ["english only", "only english", "english"], idx: 0 }
         ];
 
-        const winOptions = new Array(3, 5, 7, 10, 20, 50);
+        const winOptions =;
+
+        // Helper for Pro Mode st.selectbox dropdowns (🌐 Language & 🏆 Match Length)
+        function selectProSelectbox(selectIndex, targetLabel) {
+            const selects = Array.from(parentDoc.querySelectorAll('[data-baseweb="select"]'));
+            const box = selects[selectIndex];
+            if (!box) return false;
+            box.click();
+            setTimeout(() => {
+                const opts = Array.from(parentDoc.querySelectorAll('li[role="option"]'));
+                const found = opts.find(li => (li.innerText || "").trim().toLowerCase() === targetLabel.toLowerCase());
+                if (found) found.click();
+            }, 180);
+            return true;
+        }
 
         function selectStreamlitOption(boxIndex, optionIndex) {
             let targetText = null;
@@ -188,10 +202,17 @@ def inject_voice_control() -> None:
                 return txt.startsWith("📚") || txt.startsWith("🌐") || txt.startsWith("🎯");
             });
 
-            const trigger = getPopovers()[boxIndex];
-            if (!trigger) return;
-            trigger.click();
+            const popovers = getPopovers();
+            const trigger = popovers[boxIndex];
 
+            // If Classic Mode popovers aren't present, use Pro Mode selectboxes
+            if (!trigger) {
+                if (boxIndex === 1) selectProSelectbox(0, langLabels[optionIndex]);
+                else if (boxIndex === 2) selectProSelectbox(1, `${winOptions[optionIndex]} questions/team`);
+                return;
+            }
+
+            trigger.click();
             setTimeout(() => {
                 const match = Array.from(parentDoc.querySelectorAll('button')).find(
                     b => (b.innerText || "").trim() === targetText
@@ -209,6 +230,7 @@ def inject_voice_control() -> None:
                 }
             }, 150);
         }
+
         if (SpeechRecognition) {
             recognition = new SpeechRecognition();
             recognition.continuous = true;
@@ -235,11 +257,37 @@ def inject_voice_control() -> None:
                 let sp = normalize(raw);
                 guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
 
-                if (/reset|restart|new match|new game/.test(sp)) {
+                if (/classic mode/.test(sp)) {
+                    for (let el of parentDoc.querySelectorAll('label, button, p')) {
+                        if ((el.innerText || "").includes("Classic Mode")) { el.click(); break; }
+                    }
+                } else if (/pro mode|ai pro/.test(sp)) {
+                    for (let el of parentDoc.querySelectorAll('label, button, p')) {
+                        if ((el.innerText || "").includes("AI Pro Mode")) { el.click(); break; }
+                    }
+                } else if (/upload|pdf|image|photo|screenshot/.test(sp)) {
+                    const summaries = Array.from(parentDoc.querySelectorAll('summary'));
+                    const upSummary = summaries.find(s => (s.innerText || "").toLowerCase().includes("battle questions") || (s.innerText || "").toLowerCase().includes("upload exam"));
+                    if (upSummary && upSummary.parentElement && !upSummary.parentElement.open) {
+                        upSummary.click();
+                    }
+                    setTimeout(() => {
+                        const fileInputs = Array.from(parentDoc.querySelectorAll('input[type="file"]'));
+                        if (/image|photo|screenshot/.test(sp) && fileInputs[1]) {
+                            fileInputs[1].click();
+                        } else if (fileInputs[0]) {
+                            fileInputs[0].click();
+                        }
+                    }, 250);
+                } else if (/next question|next round|skip/.test(sp)) {
+                    for (let b of parentDoc.querySelectorAll('button')) {
+                        if ((b.innerText || "").toLowerCase().includes("next question")) { b.click(); break; }
+                    }
+                } else if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) { b.click(); break; }
                     }
-                } else if (/csv|export|download|report/.test(sp)) {
+                } else if (/csv|export|download|report|logs/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) { b.click(); break; }
                     }
@@ -250,7 +298,6 @@ def inject_voice_control() -> None:
                         if (qIdx !== -1) selectStreamlitOption(2, qIdx);
                     }
                 } else {
-                    // Check Language Selection ("Select Telugu", "English + Hindi", "English only")
                     let foundLangIdx = -1;
                     if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|read|step|hint)\b/.test(sp)) {
                         for (let item of langKeywords) {
@@ -258,7 +305,6 @@ def inject_voice_control() -> None:
                         }
                     }
 
-                    // Check Stream Selection
                     let foundIdx = -1;
                     if (foundLangIdx === -1 && !/\b(team a|team alpha|team 1|team b|team omega|team 2|answer|read|step|hint)\b/.test(sp)) {
                         const cleanStreamSp = sp.replace(/\b(select|choose|pick|open|change|switch|stream|dropdown|menu|to)\b/g, " ").trim();
@@ -273,12 +319,12 @@ def inject_voice_control() -> None:
                         selectStreamlitOption(0, foundIdx);
                     } else {
                         let side = "any";
-                        if (/team a|team alpha|left|blue|team 1/.test(sp)) {
+                        if (/team a|team alpha|alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
-                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "");
-                        } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
+                            sp = sp.replace(/team a|team alpha|alpha|left|blue|team 1/g, "");
+                        } else if (/team b|team omega|omega|right|yellow|team 2/.test(sp)) {
                             side = "right";
-                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "");
+                            sp = sp.replace(/team b|team omega|omega|right|yellow|team 2/g, "");
                         }
 
                         const wantsRead = /\b(read|speak|audio|voice|aloud|listen)\b/.test(sp);
