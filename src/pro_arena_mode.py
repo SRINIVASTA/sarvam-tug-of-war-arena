@@ -152,24 +152,35 @@ def render_pro_mode() -> None:
     # --- ACTIVE BATTLE STAGE ---
     idx = st.session_state.pro_q_idx % total_q
     current_q = st.session_state.pro_questions[idx]
+    options = current_q.get("options", [])
+
+    # Combine question + options for bilingual translation & TTS
+    full_q_text = current_q["question"]
+    if options:
+        full_q_text += "\n" + "  |  ".join(options)
 
     translated_q = translate_with_model(
-        current_q["question"],
+        full_q_text,
         target_language_code=lang_code,
         model=trans_model,
     )
+
+    options_html = ""
+    if options:
+        opts_formatted = "<br>".join(f"&nbsp;&nbsp;• <b>{opt}</b>" for opt in options)
+        options_html = f'<div style="text-align:left;margin-top:8px;font-size:0.95em;color:#e2e8f0;">{opts_formatted}</div>'
 
     st.markdown(
         f"""
         <div class="question-box">
             <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">ROUND {idx + 1} / {total_q}</div>
             <div>{current_q['question']}</div>
-            <div style="font-size:0.85em;color:#fbbf24;margin-top:6px;">{translated_q}</div>
+            {options_html}
+            <div style="font-size:0.85em;color:#fbbf24;margin-top:8px;">{translated_q}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-
     # --- FEATURE 3: READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
     nav_col1, nav_col2, nav_col3 = st.columns([1, 1, 1])
     with nav_col1:
@@ -209,7 +220,26 @@ def render_pro_mode() -> None:
     ]:
         with col:
             st.markdown(f"#### {team_label}")
-            audio_val = st.audio_input(f"Speak answer ({selected_lang_label})", key=f"{team_key}_q{idx}")
+            if options:
+                opt_cols = st.columns(2)
+                for o_i, opt_text in enumerate(options):
+                    if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_q{idx}_{o_i}", use_container_width=True):
+                        expected = current_q["answer"].strip().lower()
+                        chosen = opt_text.strip().lower()
+                        if chosen == expected or expected in chosen or chosen in expected:
+                            st.toast(f"✅ {team_label}: Correct!", icon="🔥")
+                            st.session_state.pro_rope_offset += pull_dir
+                            if pull_dir < 0:
+                                st.session_state.pro_score_a += 1
+                            else:
+                                st.session_state.pro_score_b += 1
+                            st.session_state.pro_q_idx += 1
+                            st.session_state.pro_tutor_chat = []
+                            st.rerun()
+                        else:
+                            st.toast(f"❌ Wrong! Answer: {current_q['answer']}", icon="⚠️")
+
+            audio_val = st.audio_input(f"Or speak answer ({selected_lang_label})", key=f"{team_key}_q{idx}")
             if audio_val and st.button(f"⚡ Submit {team_label}", key=f"sub_{team_key}_q{idx}", use_container_width=True):
                 raw_bytes = audio_val.getvalue()
                 if use_dictate:
@@ -238,7 +268,6 @@ def render_pro_mode() -> None:
                     st.rerun()
                 else:
                     st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
-
     # --- FEATURE 5: CONVERSATIONAL AI TUTOR DRAWER (SARVAM 105B CONVERSATIONS) ---
     st.divider()
     with st.expander("💡 Bilingual AI Tutor Chat (Sarvam 105B Conversations)", expanded=False):
