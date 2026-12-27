@@ -174,7 +174,7 @@ def inject_voice_control() -> None:
             { keys: ["english only", "only english", "english"], idx: 0 }
         ];
 
-        const winOptions =;
+        const winOptions = new Array(3, 5, 7, 10, 20, 50);
 
         // Helper for Pro Mode st.selectbox dropdowns (🌐 Language & 🏆 Match Length)
         function selectProSelectbox(selectIndex, targetLabel) {
