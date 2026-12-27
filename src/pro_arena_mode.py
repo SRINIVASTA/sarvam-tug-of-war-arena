@@ -43,14 +43,133 @@ def _init_pro_state() -> None:
         "pro_tutor_chat": [],
         "pro_custom_voice_id": None,
         "pro_logs": [],
+        "pro_force_upload_open": False,
+        "pro_show_csv_banner": False,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
 
+def _sync_pro_voice_params() -> None:
+    """Reads hands-free voice commands sent via URL query params from voice_control.py."""
+    qp = st.query_params
+    cmd = (qp.get("pro_cmd") or qp.get("vc_action") or "").strip().lower()
+    val = (qp.get("pro_val") or qp.get("vc_value") or "").strip().lower()
+    if not cmd and not val:
+        return
+
+    for k in ("pro_cmd", "pro_val", "vc_action", "vc_value"):
+        if k in qp:
+            del qp[k]
+
+    lang_keywords = {
+        "english only": "English Only",
+        "telugu": "English + Telugu (తెలుగు)",
+        "hindi": "English + Hindi (हिन्दी)",
+        "tamil": "English + Tamil (தமிழ்)",
+        "kannada": "English + Kannada (ಕನ್ನಡ)",
+        "malayalam": "English + Malayalam (മലയാളം)",
+        "marathi": "English + Marathi (मराठी)",
+        "bengali": "English + Bengali (বাংলা)",
+        "gujarati": "English + Gujarati (ગુજરાતી)",
+        "punjabi": "English + Punjabi (ਪੰਜਾਬੀ)",
+        "odia": "English + Odia (ଓଡ଼ିଆ)",
+    }
+    if cmd == "lang" or any(k in val for k in lang_keywords):
+        for k, label in lang_keywords.items():
+            if k in val:
+                st.session_state["pro_lang_select"] = label
+                st.toast(f"🎙️ Language set to {label}", icon="🌐")
+                st.rerun()
+
+    if cmd == "win":
+        for opt in WIN_OPTIONS:
+            if str(opt) in val:
+                st.session_state.pro_win_threshold = opt
+                st.session_state.pro_rope_offset = 0
+                st.session_state.pro_score_a = 0
+                st.session_state.pro_score_b = 0
+                st.session_state.pro_q_idx = 0
+                st.toast(f"🎙️ Match set to {opt} questions/team", icon="🏆")
+                st.rerun()
+
+    if cmd == "reset":
+        st.session_state.pro_rope_offset = 0
+        st.session_state.pro_score_a = 0
+        st.session_state.pro_score_b = 0
+        st.session_state.pro_q_idx = 0
+        st.session_state.pro_logs = []
+        st.toast("🎙️ Match Reset!", icon="🔄")
+        st.rerun()
+
+    if cmd == "upload":
+        st.session_state.pro_force_upload_open = True
+        st.toast("🎙️ Upload panel opened! Drop your PDF or Image below.", icon="📂")
+        st.rerun()
+
+    if cmd == "csv":
+        st.session_state.pro_show_csv_banner = True
+        st.toast("🎙️ CSV Telemetry ready at top of screen!", icon="📥")
+        st.rerun()
+
+    if cmd == "next" and st.session_state.pro_questions:
+        st.session_state.pro_q_idx += 1
+        st.session_state.pro_tutor_chat = []
+        st.rerun()
+
+    if cmd in ("alpha", "omega") and st.session_state.pro_questions:
+        total_q = len(st.session_state.pro_questions)
+        idx = st.session_state.pro_q_idx % total_q
+        current_q = st.session_state.pro_questions[idx]
+        options = current_q.get("options", [])
+        pull_dir = -1 if cmd == "alpha" else 1
+        team_label = "🔵 TEAM ALPHA" if cmd == "alpha" else "🟡 TEAM OMEGA"
+
+        matched_opt = val
+        for opt_text in options:
+            if val in {"a", "b", "c", "d"} and opt_text.strip().lower().startswith(f"{val})"):
+                matched_opt = opt_text
+                break
+            if val and val in opt_text.lower():
+                matched_opt = opt_text
+                break
+
+        expected = current_q["answer"].strip().lower()
+        chosen = matched_opt.strip().lower()
+        is_ok = (chosen == expected) or (expected in chosen) or (chosen in expected)
+        if is_ok:
+            st.toast(f"✅ {team_label}: Correct ({matched_opt})!", icon="🔥")
+            st.session_state.pro_rope_offset += pull_dir
+            if pull_dir < 0:
+                st.session_state.pro_score_a += 1
+            else:
+                st.session_state.pro_score_b += 1
+            st.session_state.pro_q_idx += 1
+            st.session_state.pro_tutor_chat = []
+            st.rerun()
+        else:
+            st.toast(f"❌ {team_label}: Wrong ({matched_opt})", icon="⚠️")
+
+
 def render_pro_mode() -> None:
     _init_pro_state()
+    _sync_pro_voice_params()
+
+    if st.session_state.pro_show_csv_banner:
+        if st.session_state.pro_logs:
+            csv_bytes = pd.DataFrame(st.session_state.pro_logs).to_csv(index=False).encode("utf-8")
+            st.download_button(
+                "📥 Click Here to Save Pro Arena CSV Telemetry",
+                data=csv_bytes,
+                file_name="sarvam_pro_arena_telemetry.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key="pro_banner_csv_dl",
+            )
+        else:
+            st.info("No match logs recorded yet—answer at least 1 question first to generate CSV logs.")
+        st.session_state.pro_show_csv_banner = False
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
 
