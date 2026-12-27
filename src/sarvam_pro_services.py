@@ -1,0 +1,192 @@
+import json
+import os
+import streamlit as st
+from sarvamai import SarvamAI
+
+
+def get_client() -> SarvamAI:
+    api_key = os.getenv("SARVAM_API_KEY") or st.secrets.get("SARVAM_API_KEY")
+    return SarvamAI(api_subscription_key=api_key)
+
+
+@st.cache_data(show_spinner="Parsing exam PDF with Sarvam Document AI...")
+def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
+    """Extracts MCQs/math questions and answers from an uploaded PDF."""
+    client = get_client()
+    # 1. Extract text/markdown from PDF using Sarvam Document AI (Sarvam Vision 2.1)
+    doc_response = client.document_intelligence.parse(
+        file=(filename, pdf_bytes, "application/pdf")
+    )
+    extracted_text = getattr(doc_response, "text", "") or getattr(doc_response, "markdown", "")
+
+    # 2. Structure extracted text into Arena question cards via Sarvam-105B
+    prompt = (
+        "Extract up to 10 math/STEM questions and their exact short answers from this text. "
+        "Return ONLY a JSON list of objects with keys: 'question', 'answer', 'hint'.\n\n"
+        f"{extracted_text[:6000]}"
+    )
+    chat_res = client.chat.completions(
+        model="sarvam-105b",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.1,
+    )
+    raw_json = chat_res.choices[0].message.content.strip("`json\n ")
+    return json.loads(raw_json)
+
+
+def transcribe_team_voice(
+    audio_bytes: bytes,
+    lang_code: str = "te-IN",
+    model: str = "saaras:v4",
+    mode: str = "transcribe",
+    keyterms: list[str] | None = None,
+) -> str:
+    """Transcribes spoken student answers using Saaras (v4 default, v3 fallback)."""
+    client = get_client()
+    kwargs = {
+        "file": ("answer.wav", audio_bytes, "audio/wav"),
+        "model": model,
+        "language_code": lang_code,
+        "mode": mode,
+    }
+    if keyterms:
+        kwargs["keyterms"] = keyterms[:50]
+    response = client.speech_to_text.transcribe(**kwargs)
+    return response.transcript
+
+
+def transcribe_dictate_structured(
+    audio_bytes: bytes,
+    lang_code: str = "hi-IN",
+    output_rules: str = "",
+) -> dict:
+    """Uses Sarvam Dictate for long-form answers and optional JSON/rule extraction."""
+    client = get_client()
+    kwargs = {
+        "file": ("dictation.wav", audio_bytes, "audio/wav"),
+        "language_code": lang_code,
+    }
+    if output_rules:
+        kwargs["output_rules"] = output_rules
+    response = client.dictate.transcribe(**kwargs)
+    return {
+        "transcript": getattr(response, "transcript", ""),
+        "output_text": getattr(getattr(response, "output", None), "text", ""),
+    }
+
+
+def verify_spoken_answer(
+    question: str,
+    expected_answer: str,
+    spoken_text: str,
+    threshold: float = 0.75,
+) -> tuple[bool, float]:
+    """Uses Sarvam Prism (~44ms) to verify if spoken text matches the solution."""
+    client = get_client()
+    decision = client.decisions.create(
+        model="sarvam-prism",
+        prompt=(
+            f"Question: {question}\n"
+            f"Correct Answer: {expected_answer}\n"
+            f"Student Spoken Answer: {spoken_text}\n"
+            "Does the student's spoken answer mathematically or factually match the correct answer?"
+        ),
+        choices=["yes", "no"],
+    )
+    top_choice = decision.choice
+    confidence = decision.confidence
+    return (top_choice == "yes" and confidence >= threshold), confidence
+
+
+def generate_conversational_tutor_reply(
+    messages: list[dict],
+    model: str = "sarvam-105b-conversations",
+) -> str:
+    """Fast conversational AI Tutor turns after or between rounds."""
+    client = get_client()
+    res = client.chat.completions(model=model, messages=messages)
+    return res.choices[0].message.content
+
+
+def translate_with_model(
+    text: str,
+    target_language_code: str = "hi-IN",
+    source_language_code: str = "auto",
+    model: str = "sarvam-translate",
+    speaker_gender: str = "Female",
+) -> str:
+    """Supports formal Sarvam Translate or colloquial/code-mixed Mayura routing."""
+    client = get_client()
+    res = client.text.translate(
+        input=text,
+        source_language_code=source_language_code,
+        target_language_code=target_language_code,
+        speaker_gender=speaker_gender,
+        model=model,
+    )
+    return res.translated_text
+
+
+def synthesize_speech_with_fallback(
+    text: str,
+    language_code: str = "hi-IN",
+    speaker: str = "simran_en_customer",
+    preferred_model: str = "bulbul:v4-flash",
+    fallback_model: str = "bulbul:v3",
+):
+    """Synthesizes TTS with Bulbul v4 Flash and falls back to Bulbul v3 if needed."""
+    client = get_client()
+    try:
+        return client.text_to_speech.convert(
+            text=text,
+            language_code=language_code,
+            model=preferred_model,
+            speaker=speaker,
+        )
+    except Exception:
+        return client.text_to_speech.convert(
+            text=text,
+            language_code=language_code,
+            model=fallback_model,
+            speaker=speaker,
+        )
+
+
+def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem.png"):
+    """Lightweight OCR/vision helper for camera snaps (Sarvam Vision 3B / Document AI)."""
+    client = get_client()
+    return client.doc_ai.parse(
+        file=[(filename, image_bytes, "image/png")],
+        language="en-IN",
+        output_format="md",
+    )
+
+
+def submit_document_translation_job(pdf_bytes: bytes, filename: str, target_languages: list[str]):
+    """Starts an async layout-preserving PDF translation job (beta)."""
+    client = get_client()
+    doc_translate = getattr(client, "document_translation", None) or getattr(client, "doc_translation", None)
+    if doc_translate is None:
+        raise AttributeError("Document translation client method is not exposed in this sarvamai SDK version.")
+    return doc_translate.create_job(
+        file=(filename, pdf_bytes, "application/pdf"),
+        target_languages=target_languages[:12],
+    )
+
+
+def clone_teacher_voice(reference_audio_bytes: bytes, voice_name: str = "arena_host"):
+    """Creates a saved voice ID from a short sample clip for instant voice cloning (beta)."""
+    client = get_client()
+    voices_api = getattr(client, "voices", None) or getattr(client, "voice_cloning", None)
+    if voices_api is None:
+        raise AttributeError("Voice cloning client method is not exposed in this sarvamai SDK version.")
+    return voices_api.create(name=voice_name, file=("sample.wav", reference_audio_bytes, "audio/wav"))
+
+
+def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
+    """Submits audio/video for beta dubbing/localization."""
+    client = get_client()
+    dubbing_api = getattr(client, "dubbing", None)
+    if dubbing_api is None:
+        raise AttributeError("Dubbing client method is not exposed in this sarvamai SDK version.")
+    return dubbing_api.create(file=(filename, media_bytes), target_language=target_language)
