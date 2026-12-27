@@ -225,23 +225,38 @@ def generate_conversational_tutor_reply(
     return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
 
 
+@st.cache_data(show_spinner=False)
 def translate_with_model(
     text: str,
     target_language_code: str = "hi-IN",
-    source_language_code: str = "auto",
-    model: str = "sarvam-translate",
+    source_language_code: str = "en-IN",
+    model: str = "sarvam-translate:v1",
     speaker_gender: str = "Female",
 ) -> str:
-    """Supports formal Sarvam Translate or colloquial/code-mixed Mayura routing."""
+    """Supports formal Sarvam Translate (:v1) or colloquial Mayura (:v1) routing."""
+    if not text or not text.strip():
+        return ""
+
+    # Normalize short names to exact API model IDs
+    model_map = {
+        "sarvam-translate": "sarvam-translate:v1",
+        "mayura": "mayura:v1",
+    }
+    api_model = model_map.get(model, model)
+    max_len = 950 if "mayura" in api_model else 1900
+
     client = get_client()
-    res = client.text.translate(
-        input=text,
-        source_language_code=source_language_code,
-        target_language_code=target_language_code,
-        speaker_gender=speaker_gender,
-        model=model,
-    )
-    return res.translated_text
+    try:
+        res = client.text.translate(
+            input=text[:max_len],
+            source_language_code=source_language_code,
+            target_language_code=target_language_code,
+            speaker_gender=speaker_gender,
+            model=api_model,
+        )
+        return res.translated_text
+    except Exception:
+        return text
 
 
 def synthesize_speech_with_fallback(
