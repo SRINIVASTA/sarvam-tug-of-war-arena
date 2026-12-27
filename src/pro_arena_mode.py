@@ -15,24 +15,28 @@ from src.sarvam_pro_services import (
 )
 from src.ui_components import render_arena_svg, render_footer
 
-LANG_OPTIONS = {
-    "Telugu (తెలుగు)": "te-IN",
-    "Hindi (हिन्दी)": "hi-IN",
-    "Tamil (தமிழ்)": "ta-IN",
-    "Kannada (ಕನ್ನಡ)": "kn-IN",
-    "Malayalam (മലയാളം)": "ml-IN",
-    "Marathi (मराठी)": "mr-IN",
-    "Bengali (বাংলা)": "bn-IN",
-    "Gujarati (ગુજરાતી)": "gu-IN",
-    "Punjabi (ਪੰਜਾਬੀ)": "pa-IN",
-    "Odia (ଓଡ଼ିଆ)": "or-IN",
+INDIC_LANGUAGES = {
+    "English Only": ("en-IN", "English", "payal_en_edtech"),
+    "English + Telugu (తెలుగు)": ("te-IN", "Telugu", "kavitha_te_narration"),
+    "English + Hindi (हिन्दी)": ("hi-IN", "Hindi", "shruti_hi_edtech"),
+    "English + Tamil (தமிழ்)": ("ta-IN", "Tamil", "gokul_ta_narration"),
+    "English + Kannada (ಕನ್ನಡ)": ("kn-IN", "Kannada", "suchitra_kn_narration"),
+    "English + Malayalam (മലയാളം)": ("ml-IN", "Malayalam", "payal_en_edtech"),
+    "English + Marathi (मराठी)": ("mr-IN", "Marathi", "mrunal_mr_narration"),
+    "English + Bengali (বাংলা)": ("bn-IN", "Bengali", "bimal_bn_suspense"),
+    "English + Gujarati (ગુજરાતી)": ("gu-IN", "Gujarati", "payal_en_edtech"),
+    "English + Punjabi (ਪੰਜਾਬੀ)": ("pa-IN", "Punjabi", "harpreet_pa_narration"),
+    "English + Odia (ଓଡ଼ିଆ)": ("od-IN", "Odia", "payal_en_edtech"),
 }
+
+WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
 
 def _init_pro_state() -> None:
     defaults = {
         "pro_questions": [],
         "pro_q_idx": 0,
+        "pro_win_threshold": 5,
         "pro_rope_offset": 0,  # Negative = Team Alpha pulls left, Positive = Team Omega pulls right
         "pro_score_a": 0,
         "pro_score_b": 0,
@@ -50,37 +54,33 @@ def render_pro_mode() -> None:
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
 
-    # --- TOP CONTROL BAR (MATCHING CLASSIC MODE: LANGUAGE, QUESTIONS, RESET, CSV) ---
+    # --- TOP CONTROL BAR (MATCHING CLASSIC MODE: LANGUAGE, QUESTIONS/TEAM, RESET, CSV) ---
     top_c1, top_c2, top_c3, top_c4 = st.columns([2, 2, 1, 1])
 
     with top_c1:
         selected_lang_label = st.selectbox(
             "🌐 Language",
-            list(LANG_OPTIONS.keys()),
+            list(INDIC_LANGUAGES.keys()),
+            index=1,  # Default: English + Telugu (తెలుగు)
             key="pro_lang_select",
         )
-        lang_code = LANG_OPTIONS[selected_lang_label]
+        lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
 
     with top_c2:
-        total_loaded = len(st.session_state.pro_questions)
-        if total_loaded > 0:
-            q_labels = [
-                f"Q{i+1}: {q['question'][:32]}..."
-                for i, q in enumerate(st.session_state.pro_questions)
-            ]
-            chosen_idx = st.selectbox(
-                "📋 Jump to Question",
-                range(total_loaded),
-                index=st.session_state.pro_q_idx % total_loaded,
-                format_func=lambda i: q_labels[i],
-                key="pro_q_jump",
-            )
-            if chosen_idx != (st.session_state.pro_q_idx % total_loaded):
-                st.session_state.pro_q_idx = chosen_idx
-                st.session_state.pro_tutor_chat = []
-                st.rerun()
-        else:
-            st.selectbox("📋 Questions", ["Upload PDF / Image below"], disabled=True, key="pro_q_empty")
+        selected_win = st.selectbox(
+            "🏆 Match Length",
+            WIN_OPTIONS,
+            index=WIN_OPTIONS.index(st.session_state.pro_win_threshold),
+            format_func=lambda x: f"{x} questions/team",
+            key="pro_win_select",
+        )
+        if selected_win != st.session_state.pro_win_threshold:
+            st.session_state.pro_win_threshold = selected_win
+            st.session_state.pro_rope_offset = 0
+            st.session_state.pro_score_a = 0
+            st.session_state.pro_score_b = 0
+            st.session_state.pro_q_idx = 0
+            st.rerun()
 
     with top_c3:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
@@ -134,8 +134,9 @@ def render_pro_mode() -> None:
             doc_trans_pdf = st.file_uploader("Translate Entire PDF", type=["pdf"], key="doc_trans_up")
             if doc_trans_pdf and st.button("Start PDF Translation Job"):
                 try:
+                    target_list = ["hi-IN"] if lang_code == "en-IN" else [lang_code]
                     job = submit_document_translation_job(
-                        doc_trans_pdf.getvalue(), doc_trans_pdf.name, [lang_code]
+                        doc_trans_pdf.getvalue(), doc_trans_pdf.name, target_list
                     )
                     st.success(f"Translation job queued: {getattr(job, 'job_id', 'Started')}")
                 except Exception as e:
@@ -188,20 +189,21 @@ def render_pro_mode() -> None:
                     else:
                         st.warning("No readable text found in the image. Try a clearer photo.")
 
+    win_thresh = st.session_state.pro_win_threshold
+
     if not st.session_state.pro_questions:
-        render_arena_svg(rope_pos=0, win_threshold=5)
+        render_arena_svg(rope_pos=0, win_threshold=win_thresh)
         st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
         render_footer()
         return
 
     # --- 3D HTML5 CANVAS STADIUM RENDERER ---
     total_q = len(st.session_state.pro_questions)
-    win_thresh = max(1, (total_q // 2) + 1)
     render_arena_svg(
         rope_pos=st.session_state.pro_rope_offset,
         win_threshold=win_thresh,
-        team_a_name=f"TEAM ALPHA ({st.session_state.pro_score_a}/{total_q})",
-        team_b_name=f"TEAM OMEGA ({st.session_state.pro_score_b}/{total_q})",
+        team_a_name=f"TEAM ALPHA ({st.session_state.pro_score_a}/{win_thresh})",
+        team_b_name=f"TEAM OMEGA ({st.session_state.pro_score_b}/{win_thresh})",
     )
 
     # --- ACTIVE BATTLE STAGE ---
@@ -213,11 +215,16 @@ def render_pro_mode() -> None:
     if options:
         full_q_text += "\n" + "  |  ".join(options)
 
-    translated_q = translate_with_model(
-        full_q_text,
-        target_language_code=lang_code,
-        model=trans_model,
-    )
+    if lang_code == "en-IN":
+        translated_q = ""
+        translated_block = ""
+    else:
+        translated_q = translate_with_model(
+            full_q_text,
+            target_language_code=lang_code,
+            model=trans_model,
+        )
+        translated_block = f'<div style="font-size:0.85em;color:#fbbf24;margin-top:8px;">{translated_q}</div>'
 
     options_html = ""
     if options:
@@ -227,10 +234,10 @@ def render_pro_mode() -> None:
     st.markdown(
         f"""
         <div class="question-box">
-            <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">ROUND {idx + 1} / {total_q}</div>
+            <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">ROUND {idx + 1} / {total_q} • TARGET: {win_thresh} PTS</div>
             <div>{current_q['question']}</div>
             {options_html}
-            <div style="font-size:0.85em;color:#fbbf24;margin-top:8px;">{translated_q}</div>
+            {translated_block}
         </div>
         """,
         unsafe_allow_html=True,
@@ -239,10 +246,11 @@ def render_pro_mode() -> None:
     # --- FEATURE 3: READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
     nav_col1, nav_col2 = st.columns([1, 1])
     with nav_col1:
-        if st.button("🔊 Read Aloud (Bulbul)", use_container_width=True):
-            speaker = st.session_state.pro_custom_voice_id or "simran_en_customer"
+        if st.button(f"🔊 Read Aloud ({lang_name})", use_container_width=True):
+            speaker = st.session_state.pro_custom_voice_id or default_speaker_id
+            tts_text = full_q_text if lang_code == "en-IN" else translated_q
             tts_res = synthesize_speech_with_fallback(
-                text=translated_q,
+                text=tts_text,
                 language_code=lang_code,
                 speaker=speaker,
                 preferred_model=tts_model,
@@ -279,6 +287,7 @@ def render_pro_mode() -> None:
                                 "Team": team_label,
                                 "Question_No": idx + 1,
                                 "Language": selected_lang_label,
+                                "Match_Target": win_thresh,
                                 "Question": current_q["question"],
                                 "Input_Mode": "Tap Option",
                                 "Spoken_Or_Selected": opt_text,
@@ -300,7 +309,7 @@ def render_pro_mode() -> None:
                         else:
                             st.toast(f"❌ Wrong! Answer: {current_q['answer']}", icon="⚠️")
 
-            audio_val = st.audio_input(f"Or speak answer ({selected_lang_label})", key=f"{team_key}_q{idx}")
+            audio_val = st.audio_input(f"Or speak answer ({lang_name})", key=f"{team_key}_q{idx}")
             if audio_val and st.button(f"⚡ Submit {team_label} Voice", key=f"sub_{team_key}_q{idx}", use_container_width=True):
                 raw_bytes = audio_val.getvalue()
                 if use_dictate:
@@ -322,6 +331,7 @@ def render_pro_mode() -> None:
                         "Team": team_label,
                         "Question_No": idx + 1,
                         "Language": selected_lang_label,
+                        "Match_Target": win_thresh,
                         "Question": current_q["question"],
                         "Input_Mode": "Voice (Saaras + Prism)",
                         "Spoken_Or_Selected": transcript,
@@ -361,7 +371,7 @@ def render_pro_mode() -> None:
                         "role": "system",
                         "content": (
                             f"You are a friendly Indian STEM tutor. Explain step-by-step in simple "
-                            f"{selected_lang_label} + English code-mixed style. "
+                            f"{lang_name} + English code-mixed style. "
                             f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
                         ),
                     }
