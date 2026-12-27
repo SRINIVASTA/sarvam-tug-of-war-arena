@@ -505,8 +505,12 @@ def render_pro_mode() -> None:
                     }
                 )
             st.session_state.pro_tutor_chat.append({"role": "user", "content": user_doubt})
-            reply = generate_conversational_tutor_reply(st.session_state.pro_tutor_chat)
+            reply = generate_conversational_tutor_reply(
+                st.session_state.pro_tutor_chat,
+                model=tutor_model,
+            )
             st.session_state.pro_tutor_chat.append({"role": "assistant", "content": reply})
             st.rerun()
+
 
     render_footer()
