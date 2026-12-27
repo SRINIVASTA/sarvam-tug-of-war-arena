@@ -105,18 +105,20 @@ def render_pro_mode() -> None:
         img_file = st.file_uploader("📸 Snap Single Problem Image (Sarvam Vision 3B)", type=["png", "jpg", "jpeg"])
         if img_file and st.button("Extract Image Problem", use_container_width=True):
             with st.spinner("Scanning problem with Sarvam Vision 3B..."):
-                ocr_res = parse_cropped_problem_vision_3b(img_file.getvalue(), img_file.name)
-                extracted = getattr(ocr_res, "text", "") or str(ocr_res)
-                st.session_state.pro_questions.insert(
-                    0,
-                    {
-                        "question": extracted[:400],
-                        "answer": "Verify with AI Tutor",
-                        "hint": "Break down the given values step by step.",
-                    },
-                )
-                st.session_state.pro_q_idx = 0
-                st.success("Image problem added to top of queue!")
+                extracted = parse_cropped_problem_vision_3b(img_file.getvalue(), img_file.name).strip()
+                if extracted:
+                    st.session_state.pro_questions.insert(
+                        0,
+                        {
+                            "question": extracted[:400],
+                            "answer": "Verify with AI Tutor",
+                            "hint": "Break down the given values step by step.",
+                        },
+                    )
+                    st.session_state.pro_q_idx = 0
+                    st.success("Image problem added to top of queue!")
+                else:
+                    st.warning("No readable text found in the image. Try a clearer photo.")
 
     if not st.session_state.pro_questions:
         render_arena_svg(rope_pos=0, win_threshold=5)
