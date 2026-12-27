@@ -1,6 +1,8 @@
 # 🪢 Sarvam Tug-of-War Maths & Engineering Arena
 
-An interactive, multilingual split-screen STEM competition arena built with **Python**, **Streamlit**, and **Sarvam AI** for the **Sarvam Year-End Hackathon 2026**. Two teams compete head-to-head on a 3D perspective stadium canvas across **18 Indian academic & competitive tracks** in **English + 10 Indian Languages**.
+An interactive, multilingual split-screen STEM & exam competition arena built with **Python**, **Streamlit**, and **11 Sarvam AI Models** for the **Sarvam Year-End Hackathon 2026**. Two teams compete head-to-head on a 3D perspective stadium canvas in **English + 10 Indian Languages** across two battle modes:
+- **⚡ Classic Mode (18 Tracks):** Instant parameterized STEM & aptitude battles across Indian school, intermediate, B.Tech, and competitive exam tracks.
+- **🚀 AI Pro Mode (11 Sarvam Models):** Custom exam PDF and camera screenshot battles with real-time Indian-language voice buzzers, sub-50ms AI answer verification, formal/colloquial translation, and a conversational bilingual AI tutor.
 
 ## Live Links & Demo
 
@@ -12,7 +14,7 @@ An interactive, multilingual split-screen STEM competition arena built with **Py
 
 ## About
 
-Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions** for the **Sarvam Year-End Hackathon 2026** (Dec 25–30). This platform turns classroom and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
+Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at **Tanakala AI Solutions** for the **Sarvam Year-End Hackathon 2026** (Dec 25–30). This platform turns classroom, worksheet, and exam practice into an active team battle across Mobile, Tablet, Laptop, and Smartboard screens.
 
 <p align="center">
   <img src="assets/desktop.png" alt="Sarvam Tug-of-War Arena Desktop Interface" width="85%">
@@ -21,35 +23,43 @@ Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at 
 <p align="center">
   <img src="assets/hackathon-badge.png" alt="Sarvam Year-End Hackathon Participant Badge" width="260">
 </p>
-
 ### Architecture & Workflow
 
 ```mermaid
 flowchart TD
-    subgraph User_Interface_Layer["User Interface Layer - Localhost 8501"]
-        A["app.py - Split-Screen Streamlit Gateway"] e1@-->|"Voice or Touch Input"| B{"Arena Input Router"}
-        V["src/voice_control.py - Web Speech API"] e2@-->|"Hands-Free Commands"| A
+    subgraph User_Interface_Layer["User Interface Layer - Dual-Mode Gateway"]
+        A["app.py - Split-Screen Streamlit Gateway"] e1@-->|"Select Battle Mode"| B{"Arena Mode Router"}
+        V["src/voice_control.py - Web Speech API"] e2@-->|"Hands-Free Voice Commands"| A
     end
 
-    subgraph Problem_Engine_Layer["Problem Engine Layer - 18 Academic Tracks"]
-        B e3@-->|"Select Stream & Difficulty"| C["src/engine.py - Parameterized Generator"]
+    subgraph Classic_Mode_Layer["Way 1: Classic Mode - 18 Academic Tracks"]
+        B e3@-->|"⚡ Classic Mode"| C["src/engine.py - Parameterized Generator"]
         C e4@-->|"50+ Non-Repeating Questions"| D["Bilingual Question Card State"]
     end
 
-    subgraph Sarvam_AI_Layer["Sarvam AI Integration Layer - Cached Wrappers"]
-        D e5@-->|"Translate to 10 Indian Languages"| E["sarvam-translate:v1"]
-        D e6@-->|"Read Question Aloud"| F["bulbul:v4-flash - Native TTS"]
-        D e7@-->|"Request Step-by-Step Hint"| G["sarvam-105b - Bilingual AI Tutor"]
+    subgraph Pro_Mode_Layer["Way 2: AI Pro Mode - PDF, Image & Voice"]
+        B e5@-->|"🚀 AI Pro Mode"| P1["src/pro_arena_mode.py - Multimodal Arena"]
+        P1 e6@-->|"Upload Exam PDF / Photo"| P2["Sarvam Vision 2.1 & 3B - Document AI"]
+        P2 e7@-->|"Extract MCQs & Options"| D
+        P1 e8@-->|"Team Voice Buzzer"| P3["Saaras v4 / v3 & Sarvam Dictate"]
+        P3 e9@-->|"~44ms Grading"| P4["Sarvam Prism - Decisions API"]
+    end
+
+    subgraph Sarvam_AI_Layer["Sarvam AI Integration Layer - 11 Models"]
+        D e10@-->|"Formal / Colloquial"| E["Sarvam Translate & Mayura"]
+        D e11@-->|"Read Aloud & Voice Clone"| F["Bulbul v4 Flash & Bulbul v3"]
+        D e12@-->|"AI Step & Tutor Chat"| G["Sarvam-105B & Conversations"]
     end
 
     subgraph Arena_Rendering_Layer["3D Stadium & Telemetry Layer"]
-        D e8@-->|"Team Answer & Rope Physics"| H["src/ui_components.py - 3D HTML5 Canvas"]
-        E e9@-->|"Bilingual Text"| H
-        F e10@-->|"Native Speaker Audio"| H
-        G e11@-->|"Code-Mixed Explanation"| H
-        H e12@-->|"Web Audio SFX & Score"| I{"Match Status"}
-        I e13@-->|"Next Round"| C
-        I e14@-->|"Match Complete"| J["CSV Telemetry & Results Export"]
+        D e13@-->|"Tap Answer & Rope Physics"| H["src/ui_components.py - 3D HTML5 Canvas"]
+        P4 e14@-->|"Voice Score & Rope Pull"| H
+        E e15@-->|"Bilingual Text"| H
+        F e16@-->|"Native Speaker Audio"| H
+        G e17@-->|"Code-Mixed Explanation"| H
+        H e18@-->|"Web Audio SFX & Score"| I{"Match Status"}
+        I e19@-->|"Next Round"| D
+        I e20@-->|"Match Complete"| J["CSV Telemetry & Results Export"]
     end
 
     e1@{ animate: true }
@@ -66,16 +76,25 @@ flowchart TD
     e12@{ animate: true }
     e13@{ animate: true }
     e14@{ animate: true }
+    e15@{ animate: true }
+    e16@{ animate: true }
+    e17@{ animate: true }
+    e18@{ animate: true }
+    e19@{ animate: true }
+    e20@{ animate: true }
 ```
 
-## Key Capabilities & Sarvam AI Integrations
+## Key Capabilities & Sarvam AI Integrations (11 Models)
 
-- **Sarvam Translate (`sarvam-translate:v1`)**: Translates questions on the fly into Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, and Odia for bilingual display.
-- **Bulbul v4 Flash (`bulbul:v4-flash`)**: Reads questions aloud (`🔊 Read`) using native Indian speaker voices (`kavitha_te_narration`, `shruti_hi_edtech`, `gokul_ta_narration`, `suchitra_kn_narration`, `payal_en_edtech`).
-- **Sarvam-105B (`sarvam-105b`)**: Provides an on-demand bilingual AI Tutor (`💡 AI Step`) that explains step-by-step solutions in simple code-mixed Indian languages and English.
+- **Document AI (`Sarvam Vision 2.1` & `Sarvam Vision 3B`)**: Parses uploaded exam PDFs (up to 50 MCQs) and single-problem camera screenshots into live bilingual battle rounds.
+- **Speech-to-Text (`Saaras v4`, `Saaras v3` & `Sarvam Dictate`)**: Powers split-screen team voice buzzers across 10 Indian languages alongside structured long-answer dictation and hands-free arena voice commands.
+- **Sub-50ms Answer Verification (`Sarvam Prism`)**: Evaluates spoken student answers against expected solutions in ~44 ms via `decisions.create` to trigger real-time 3D rope pulls.
+- **Dual-Style Translation (`Sarvam Translate` & `Mayura`)**: Translates questions on the fly into Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, and Odia—switching between formal academic translation and colloquial/code-mixed phrasing.
+- **Native TTS & Voice Cloning (`Bulbul v4 Flash`, `Bulbul v3` & `Content Studio APIs`)**: Reads questions aloud (`🔊 Read Aloud`) using native Indian speaker voices (`kavitha_te_narration`, `shruti_hi_edtech`, `gokul_ta_narration`, `suchitra_kn_narration`, `payal_en_edtech`) with automatic model fallback and optional teacher voice cloning.
+- **Conversational AI Tutor (`Sarvam-105B`, `105B Conversations` & `Token Factory`)**: Structures extracted PDF questions into JSON battle cards and powers both on-demand step-by-step hints (`💡 AI Step`) and an interactive post-round bilingual doubt-clearing chat drawer.
 - **3D Perspective Stadium & Hands-Free Control**: Combines a dark-mode split-screen battle UI, HTML5 Canvas rope physics, Web Audio sound effects, Web Speech API voice commands, and CSV match telemetry export.
 
-## 18 Curriculum & Competitive Tracks
+## 18 Curriculum & Competitive Tracks (Classic Mode)
 
 - **School & IQ**: Logical Reasoning & IQ, Class 1, Class 2–5, Class 6–8, Class 9–10
 - **Intermediate (10+2)**: MPC, BiPC, MEC / CEC
@@ -91,9 +110,12 @@ sarvam-tug-of-war-arena/
 │   └── config.toml             # Streamlit UI theme & server settings
 ├── assets/
 │   ├── desktop.png             # Split-screen 3D stadium UI screenshot
-│   └── hackathon-badge.png     # Official Sarvam Hackathon participant badge├── src/
+│   └── hackathon-badge.png     # Official Sarvam Hackathon participant badge
+├── src/
 │   ├── engine.py               # Parameterized problem generator (50+ questions/track)
-│   ├── sarvam_services.py      # Cached wrappers for Translate, Bulbul v4 TTS & Sarvam-105B
+│   ├── pro_arena_mode.py       # AI Pro Mode UI, PDF/Image battle stage & voice buzzers
+│   ├── sarvam_pro_services.py  # Wrappers for Document AI, Saaras, Prism, Mayura & 105B
+│   ├── sarvam_services.py      # Cached wrappers for Classic Mode Translate, Bulbul & 105B
 │   ├── ui_components.py        # Responsive dark-mode CSS, 3D HTML5 Canvas & Web Audio SFX
 │   └── voice_control.py        # Hands-free Web Speech API voice controller
 ├── tests/
@@ -101,7 +123,7 @@ sarvam-tug-of-war-arena/
 ├── .gitignore
 ├── LICENSE                     # MIT License
 ├── README.md
-├── app.py                      # Main split-screen Streamlit arena & CSV telemetry export
+├── app.py                      # Dual-mode split-screen Streamlit gateway & CSV export
 └── requirements.txt            # Python dependencies
 ```
 
