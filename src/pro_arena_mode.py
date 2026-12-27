@@ -1,3 +1,4 @@
+import base64
 import streamlit as st
 from src.sarvam_pro_services import (
     clone_teacher_voice,
@@ -11,6 +12,7 @@ from src.sarvam_pro_services import (
     translate_with_model,
     verify_spoken_answer,
 )
+from src.ui_components import render_arena_svg, render_footer
 
 LANG_OPTIONS = {
     "Telugu (తెలుగు)": "te-IN",
@@ -26,11 +28,11 @@ LANG_OPTIONS = {
 }
 
 
-def _init_pro_state():
+def _init_pro_state() -> None:
     defaults = {
         "pro_questions": [],
         "pro_q_idx": 0,
-        "pro_rope_offset": 0,  # Negative = Team A winning, Positive = Team B winning
+        "pro_rope_offset": 0,  # Negative = Team Alpha pulls left, Positive = Team Omega pulls right
         "pro_score_a": 0,
         "pro_score_b": 0,
         "pro_tutor_chat": [],
@@ -41,29 +43,7 @@ def _init_pro_state():
             st.session_state[key] = val
 
 
-def _render_tug_of_war_bar(offset: int):
-    """Visual tug-of-war progress bar (connects to your 3D canvas offset)."""
-    # Clamp offset between -5 and +5
-    clamped = max(-5, min(5, offset))
-    pct = int((clamped + 5) * 10)
-    st.markdown(
-        f"""
-        <div style="background:#1e293b;border-radius:12px;padding:12px;margin:10px 0;border:1px solid #334155;">
-            <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px;">
-                <span style="color:#38bdf8;">🔵 TEAM A ({st.session_state.pro_score_a})</span>
-                <span style="color:#facc15;">🪢 ROPE OFFSET: {clamped:+d}</span>
-                <span style="color:#f43f5e;">🔴 TEAM B ({st.session_state.pro_score_b})</span>
-            </div>
-            <div style="width:100%;height:18px;background:linear-gradient(90deg,#0284c7 0%,#334155 50%,#e11d48 100%);border-radius:9px;position:relative;">
-                <div style="position:absolute;left:{pct}%;top:-4px;width:24px;height:26px;background:#facc15;border-radius:50%;transform:translateX(-50%);box-shadow:0 0 10px #facc15;"></div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def render_pro_mode():
+def render_pro_mode() -> None:
     _init_pro_state()
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
@@ -117,6 +97,8 @@ def render_pro_mode():
                 st.session_state.pro_questions = questions
                 st.session_state.pro_q_idx = 0
                 st.session_state.pro_rope_offset = 0
+                st.session_state.pro_score_a = 0
+                st.session_state.pro_score_b = 0
                 st.success(f"Loaded {len(questions)} battle questions!")
 
     with col_up2:
@@ -137,24 +119,41 @@ def render_pro_mode():
                 st.success("Image problem added to top of queue!")
 
     if not st.session_state.pro_questions:
+        render_arena_svg(rope_pos=0, win_threshold=5)
         st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
+        render_footer()
         return
 
+    # --- 3D HTML5 CANVAS STADIUM RENDERER ---
+    total_q = len(st.session_state.pro_questions)
+    win_thresh = max(1, (total_q // 2) + 1)
+    render_arena_svg(
+        rope_pos=st.session_state.pro_rope_offset,
+        win_threshold=win_thresh,
+        team_a_name=f"TEAM ALPHA ({st.session_state.pro_score_a}/{total_q})",
+        team_b_name=f"TEAM OMEGA ({st.session_state.pro_score_b}/{total_q})",
+    )
+
     # --- ACTIVE BATTLE STAGE ---
-    idx = st.session_state.pro_q_idx % len(st.session_state.pro_questions)
+    idx = st.session_state.pro_q_idx % total_q
     current_q = st.session_state.pro_questions[idx]
 
-    _render_tug_of_war_bar(st.session_state.pro_rope_offset)
-
-    # Bilingual Question Card
     translated_q = translate_with_model(
         current_q["question"],
         target_language_code=lang_code,
         model=trans_model,
     )
 
-    st.markdown(f"### Round {idx + 1} / {len(st.session_state.pro_questions)}")
-    st.info(f"**EN:** {current_q['question']}\n\n**{selected_lang_label}:** {translated_q}")
+    st.markdown(
+        f"""
+        <div class="question-box">
+            <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">ROUND {idx + 1} / {total_q}</div>
+            <div>{current_q['question']}</div>
+            <div style="font-size:0.85em;color:#fbbf24;margin-top:6px;">{translated_q}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     # --- FEATURE 3: READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
     nav_col1, nav_col2, nav_col3 = st.columns([1, 1, 1])
@@ -169,7 +168,6 @@ def render_pro_mode():
             )
             audios = getattr(tts_res, "audios", None)
             if audios:
-                import base64
                 st.audio(base64.b64decode(audios[0]), format="audio/wav")
 
     with nav_col2:
@@ -183,6 +181,7 @@ def render_pro_mode():
             st.session_state.pro_rope_offset = 0
             st.session_state.pro_score_a = 0
             st.session_state.pro_score_b = 0
+            st.session_state.pro_q_idx = 0
             st.rerun()
 
     # --- FEATURE 4: SPLIT-SCREEN TEAM VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
@@ -190,8 +189,8 @@ def render_pro_mode():
     team_a_col, team_b_col = st.columns(2)
 
     for team_label, team_key, col, pull_dir in [
-        ("🔵 Team A Voice Buzzer", "team_a", team_a_col, -1),
-        ("🔴 Team B Voice Buzzer", "team_b", team_b_col, 1),
+        ("🔵 TEAM ALPHA Voice Buzzer", "team_a", team_a_col, -1),
+        ("🟡 TEAM OMEGA Voice Buzzer", "team_b", team_b_col, 1),
     ]:
         with col:
             st.markdown(f"#### {team_label}")
@@ -220,6 +219,7 @@ def render_pro_mode():
                     else:
                         st.session_state.pro_score_b += 1
                     st.session_state.pro_q_idx += 1
+                    st.session_state.pro_tutor_chat = []
                     st.rerun()
                 else:
                     st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
@@ -250,3 +250,5 @@ def render_pro_mode():
             reply = generate_conversational_tutor_reply(st.session_state.pro_tutor_chat)
             st.session_state.pro_tutor_chat.append({"role": "assistant", "content": reply})
             st.rerun()
+
+    render_footer()
