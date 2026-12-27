@@ -100,14 +100,19 @@ def render_pro_mode() -> None:
         with col_up1:
             pdf_file = st.file_uploader("📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)", type=["pdf"])
             if pdf_file and st.button("⚡ Generate Battle from PDF", use_container_width=True):
-                questions = parse_pdf_to_questions(pdf_file.getvalue(), pdf_file.name)
-                if questions:
-                    st.session_state.pro_questions = questions
-                    st.session_state.pro_q_idx = 0
-                    st.session_state.pro_rope_offset = 0
-                    st.session_state.pro_score_a = 0
-                    st.session_state.pro_score_b = 0
-                    st.rerun()
+                try:
+                    questions = parse_pdf_to_questions(pdf_file.getvalue(), pdf_file.name)
+                    if questions:
+                        st.session_state.pro_questions = questions
+                        st.session_state.pro_q_idx = 0
+                        st.session_state.pro_rope_offset = 0
+                        st.session_state.pro_score_a = 0
+                        st.session_state.pro_score_b = 0
+                        st.rerun()
+                    else:
+                        st.warning("No questions could be extracted from this PDF.")
+                except Exception as e:
+                    st.error(f"PDF Processing Error: {e}")
 
         with col_up2:
             img_file = st.file_uploader("📸 Snap Single Problem Image (Sarvam Vision 3B)", type=["png", "jpg", "jpeg"])
