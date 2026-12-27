@@ -87,38 +87,46 @@ def render_pro_mode() -> None:
                 except Exception as e:
                     st.warning(f"Document translation unavailable: {e}")
 
-    # --- FEATURE 1 & 2: PDF EXAM UPLOADER (VISION 2.1) & FORMULA SNAP (VISION 3B) ---
-    col_up1, col_up2 = st.columns(2)
-    with col_up1:
-        pdf_file = st.file_uploader("📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)", type=["pdf"])
-        if pdf_file and st.button("Generate Battle from PDF", use_container_width=True):
-            questions = parse_pdf_to_questions(pdf_file.getvalue(), pdf_file.name)
-            if questions:
-                st.session_state.pro_questions = questions
-                st.session_state.pro_q_idx = 0
-                st.session_state.pro_rope_offset = 0
-                st.session_state.pro_score_a = 0
-                st.session_state.pro_score_b = 0
-                st.success(f"Loaded {len(questions)} battle questions!")
+    # --- FEATURE 1 & 2: COLLAPSIBLE EXAM & IMAGE UPLOADERS ---
+    has_questions = len(st.session_state.pro_questions) > 0
+    uploader_label = (
+        f"📂 Loaded {len(st.session_state.pro_questions)} Battle Questions (Click to Upload New PDF / Image)"
+        if has_questions
+        else "📂 Step 1: Upload Exam PDF or Problem Screenshot to Start"
+    )
 
-    with col_up2:
-        img_file = st.file_uploader("📸 Snap Single Problem Image (Sarvam Vision 3B)", type=["png", "jpg", "jpeg"])
-        if img_file and st.button("Extract Image Problem", use_container_width=True):
-            with st.spinner("Scanning problem with Sarvam Vision 3B..."):
-                extracted = parse_cropped_problem_vision_3b(img_file.getvalue(), img_file.name).strip()
-                if extracted:
-                    st.session_state.pro_questions.insert(
-                        0,
-                        {
-                            "question": extracted[:400],
-                            "answer": "Verify with AI Tutor",
-                            "hint": "Break down the given values step by step.",
-                        },
-                    )
+    with st.expander(uploader_label, expanded=not has_questions):
+        col_up1, col_up2 = st.columns(2)
+        with col_up1:
+            pdf_file = st.file_uploader("📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)", type=["pdf"])
+            if pdf_file and st.button("⚡ Generate Battle from PDF", use_container_width=True):
+                questions = parse_pdf_to_questions(pdf_file.getvalue(), pdf_file.name)
+                if questions:
+                    st.session_state.pro_questions = questions
                     st.session_state.pro_q_idx = 0
-                    st.success("Image problem added to top of queue!")
-                else:
-                    st.warning("No readable text found in the image. Try a clearer photo.")
+                    st.session_state.pro_rope_offset = 0
+                    st.session_state.pro_score_a = 0
+                    st.session_state.pro_score_b = 0
+                    st.rerun()
+
+        with col_up2:
+            img_file = st.file_uploader("📸 Snap Single Problem Image (Sarvam Vision 3B)", type=["png", "jpg", "jpeg"])
+            if img_file and st.button("⚡ Extract Image Problem", use_container_width=True):
+                with st.spinner("Scanning problem with Sarvam Vision 3B..."):
+                    extracted = parse_cropped_problem_vision_3b(img_file.getvalue(), img_file.name).strip()
+                    if extracted:
+                        st.session_state.pro_questions.insert(
+                            0,
+                            {
+                                "question": extracted[:400],
+                                "answer": "Verify with AI Tutor",
+                                "hint": "Break down the given values step by step.",
+                            },
+                        )
+                        st.session_state.pro_q_idx = 0
+                        st.rerun()
+                    else:
+                        st.warning("No readable text found in the image. Try a clearer photo.")
 
     if not st.session_state.pro_questions:
         render_arena_svg(rope_pos=0, win_threshold=5)
