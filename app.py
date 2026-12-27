@@ -171,13 +171,24 @@ def handle_answer(team: str, selected: str) -> None:
         }
     )
 init_session()
+render_header()
+
+arena_mode = st.sidebar.radio(
+    "🎮 Arena Mode",
+    ["⚡ Classic Mode (18 Tracks)", "🚀 AI Pro Mode (11 Sarvam Models)"],
+    index=0,
+)
+
+if arena_mode == "🚀 AI Pro Mode (11 Sarvam Models)":
+    from src.pro_arena_mode import render_pro_mode
+    render_pro_mode()
+    st.stop()
+
+# Classic Mode continues below untouched
 sync_voice_params(STREAMS, WIN_OPTIONS)
 inject_voice_control()
 
 lang_code, lang_name, speaker_id = INDIC_LANGUAGES[st.session_state.lang_label]
-
-render_header()
-
 # --- TOP CONTROL BAR (5 Columns) ---
 ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4, ctrl_col5 = st.columns((3.2, 2.2, 1.8, 1.3, 1.5))
 
