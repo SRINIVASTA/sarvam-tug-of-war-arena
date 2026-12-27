@@ -333,3 +333,49 @@ def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
     if dubbing_api is None:
         raise AttributeError("Dubbing client method is not exposed in this sarvamai SDK version.")
     return dubbing_api.create(file=(filename, media_bytes), target_language=target_language)
+
+def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> dict:
+    """Transcribes a spoken command via Saaras and maps it to a Pro Arena UI action."""
+    client = get_client()
+    transcript = transcribe_team_voice(audio_bytes, lang_code=lang_code, model="saaras:v4")
+    if not transcript.strip():
+        return {"action": "none", "value": "", "transcript": ""}
+
+    prompt = (
+        "Map the user's spoken arena command (which may be in English, Telugu, Hindi, Tamil, etc.) to ONE JSON object.\n"
+        "Allowed actions:\n"
+        "- {'action': 'set_language', 'value': '<one of: English Only, English + Telugu (తెలుగు), English + Hindi (हिन्दी), "
+        "English + Tamil (தமிழ்), English + Kannada (ಕನ್ನಡ), English + Malayalam (മലയാളം), English + Marathi (मराठी), "
+        "English + Bengali (বাংলা), English + Gujarati (ગુજરાતી), English + Punjabi (ਪੰਜਾਬੀ), English + Odia (ଓଡ଼ିଆ)>'}\n"
+        "- {'action': 'set_questions', 'value': '<3, 5, 7, 10, 20, or 50>'}\n"
+        "- {'action': 'reset_match', 'value': ''}\n"
+        "- {'action': 'download_csv', 'value': ''}\n"
+        "- {'action': 'open_upload', 'value': ''}\n"
+        "- {'action': 'next_question', 'value': ''}\n"
+        "- {'action': 'read_aloud', 'value': ''}\n"
+        "- {'action': 'answer_alpha', 'value': '<spoken answer or option letter>'}\n"
+        "- {'action': 'answer_omega', 'value': '<spoken answer or option letter>'}\n"
+        "- {'action': 'none', 'value': ''}\n"
+        f"Spoken command: {transcript}"
+    )
+    res = client.chat.completions(
+        model="sarvam-105b-conversations",
+        messages=[
+            {"role": "system", "content": "Output ONLY valid JSON with keys 'action' and 'value'."},
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.0,
+        max_tokens=150,
+    )
+    raw = (getattr(res.choices[0].message, "content", None) or "").strip()
+    start, end = raw.find("{"), raw.rfind("}") + 1
+    try:
+        parsed = json.loads(raw[start:end]) if start != -1 and end > start else {}
+    except Exception:
+        parsed = {}
+    return {
+        "action": parsed.get("action", "none"),
+        "value": str(parsed.get("value", "")),
+        "transcript": transcript,
+    }
+
