@@ -237,6 +237,13 @@ def render_pro_mode() -> None:
             )
             use_dictate = st.checkbox("4. Use Sarvam Dictate (Long Answers)", value=False)
 
+            # <--- ADD THIS NEW BLOCK HERE --->
+            tutor_model = st.radio(
+                "7. AI Tutor Model (Token Factory)",
+                ["sarvam-105b-conversations", "sarvam-105b", "gemma-4-31b-it"],
+                index=0,
+            )
+
             st.divider()
             st.caption("5. Instant Voice Cloning (Beta)")
             clone_audio = st.audio_input("Record 5s Teacher Voice Sample", key="clone_sample")
