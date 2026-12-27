@@ -1,5 +1,9 @@
+import io
 import json
 import os
+import time
+import urllib.request
+import zipfile
 import streamlit as st
 from sarvamai import SarvamAI
 
@@ -9,20 +13,53 @@ def get_client() -> SarvamAI:
     return SarvamAI(api_subscription_key=api_key)
 
 
+def _doc_ai_parse_to_markdown(
+    client: SarvamAI,
+    file_bytes: bytes,
+    filename: str,
+    mime_type: str,
+    language: str = "en-IN",
+    poll_interval: float = 2.5,
+) -> str:
+    """Runs Sarvam Document AI async job and returns concatenated Markdown."""
+    job = client.doc_ai.parse(
+        file=[(filename, io.BytesIO(file_bytes), mime_type)],
+        language=language,
+        output_format="md",
+    )
+
+    terminal_states = {"completed", "partially_completed", "failed", "rejected"}
+    while True:
+        status_res = client.doc_ai.get_status(job_id=job.job_id)
+        if status_res.status in terminal_states:
+            break
+        time.sleep(poll_interval)
+
+    if status_res.status not in ("completed", "partially_completed"):
+        raise RuntimeError(f"Sarvam Document AI job ended with status: {status_res.status}")
+
+    dl = client.doc_ai.get_download_url(job_id=job.job_id)
+    with urllib.request.urlopen(dl.url) as resp, zipfile.ZipFile(io.BytesIO(resp.read())) as zf:
+        md_files = sorted(name for name in zf.namelist() if name.endswith(".md"))
+        return "\n\n".join(zf.read(name).decode("utf-8") for name in md_files)
+
+
 @st.cache_data(show_spinner="Parsing exam PDF with Sarvam Document AI...")
 def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
     """Extracts MCQs/math questions and answers from an uploaded PDF."""
     client = get_client()
-    # 1. Extract text/markdown from PDF using Sarvam Document AI (Sarvam Vision 2.1)
-    doc_response = client.document_intelligence.parse(
-        file=(filename, pdf_bytes, "application/pdf")
+    extracted_text = _doc_ai_parse_to_markdown(
+        client=client,
+        file_bytes=pdf_bytes,
+        filename=filename,
+        mime_type="application/pdf",
+        language="en-IN",
+        poll_interval=3.0,
     )
-    extracted_text = getattr(doc_response, "text", "") or getattr(doc_response, "markdown", "")
 
-    # 2. Structure extracted text into Arena question cards via Sarvam-105B
     prompt = (
         "Extract up to 10 math/STEM questions and their exact short answers from this text. "
-        "Return ONLY a JSON list of objects with keys: 'question', 'answer', 'hint'.\n\n"
+        "Return ONLY a valid JSON list of objects with keys: 'question', 'answer', 'hint'.\n\n"
         f"{extracted_text[:6000]}"
     )
     chat_res = client.chat.completions(
@@ -30,7 +67,14 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
         messages=[{"role": "user", "content": prompt}],
         temperature=0.1,
     )
-    raw_json = chat_res.choices[0].message.content.strip("`json\n ")
+    raw_json = (
+        chat_res.choices[0]
+        .message.content.strip()
+        .removeprefix("```json")
+        .removeprefix("```")
+        .removesuffix("```")
+        .strip()
+    )
     return json.loads(raw_json)
 
 
@@ -152,13 +196,18 @@ def synthesize_speech_with_fallback(
         )
 
 
-def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem.png"):
-    """Lightweight OCR/vision helper for camera snaps (Sarvam Vision 3B / Document AI)."""
+def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem.png") -> str:
+    """Lightweight OCR/vision helper for camera snaps via Sarvam Document AI."""
     client = get_client()
-    return client.doc_ai.parse(
-        file=[(filename, image_bytes, "image/png")],
+    ext = os.path.splitext(filename.lower())[1]
+    mime_type = "image/jpeg" if ext in {".jpg", ".jpeg"} else "image/png"
+    return _doc_ai_parse_to_markdown(
+        client=client,
+        file_bytes=image_bytes,
+        filename=filename,
+        mime_type=mime_type,
         language="en-IN",
-        output_format="md",
+        poll_interval=2.0,
     )
 
 
