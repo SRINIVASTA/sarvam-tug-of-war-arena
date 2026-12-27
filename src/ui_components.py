@@ -1,254 +1,468 @@
-import base64
+import re
 import streamlit as st
-from src.sarvam_pro_services import (
-    clone_teacher_voice,
-    generate_conversational_tutor_reply,
-    parse_cropped_problem_vision_3b,
-    parse_pdf_to_questions,
-    submit_document_translation_job,
-    synthesize_speech_with_fallback,
-    transcribe_dictate_structured,
-    transcribe_team_voice,
-    translate_with_model,
-    verify_spoken_answer,
-)
-from src.ui_components import render_arena_svg, render_footer
-
-LANG_OPTIONS = {
-    "Telugu (తెలుగు)": "te-IN",
-    "Hindi (हिन्दी)": "hi-IN",
-    "Tamil (தமிழ்)": "ta-IN",
-    "Kannada (ಕನ್ನಡ)": "kn-IN",
-    "Malayalam (മലയാളം)": "ml-IN",
-    "Marathi (मराठी)": "mr-IN",
-    "Bengali (বাংলা)": "bn-IN",
-    "Gujarati (ગુજરાતી)": "gu-IN",
-    "Punjabi (ਪੰਜਾਬੀ)": "pa-IN",
-    "Odia (ଓଡ଼ିଆ)": "or-IN",
-}
 
 
-def _init_pro_state() -> None:
-    defaults = {
-        "pro_questions": [],
-        "pro_q_idx": 0,
-        "pro_rope_offset": 0,  # Negative = Team Alpha pulls left, Positive = Team Omega pulls right
-        "pro_score_a": 0,
-        "pro_score_b": 0,
-        "pro_tutor_chat": [],
-        "pro_custom_voice_id": None,
-    }
-    for key, val in defaults.items():
-        if key not in st.session_state:
-            st.session_state[key] = val
-
-
-def render_pro_mode() -> None:
-    _init_pro_state()
-
-    st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
-
-    # --- SIDEBAR: 6 ENGINE SETTINGS & OPTIONAL TOOLS ---
-    with st.sidebar:
-        st.markdown("### 🌐 Arena Language")
-        selected_lang_label = st.selectbox("Target Indian Language", list(LANG_OPTIONS.keys()))
-        lang_code = LANG_OPTIONS[selected_lang_label]
-
-        with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=False):
-            stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v4", "saaras:v3"], index=0)
-            tts_model = st.radio("2. TTS Engine (Bulbul)", ["bulbul:v4-flash", "bulbul:v3"], index=0)
-            trans_model = st.radio(
-                "3. Translation Style",
-                ["sarvam-translate", "mayura"],
-                format_func=lambda x: "Sarvam Translate (Formal)" if x == "sarvam-translate" else "Mayura (Colloquial)",
-            )
-            use_dictate = st.checkbox("4. Use Sarvam Dictate (Long Answers)", value=False)
-
-            st.divider()
-            st.caption("5. Instant Voice Cloning (Beta)")
-            clone_audio = st.audio_input("Record 5s Teacher Voice Sample", key="clone_sample")
-            if clone_audio and st.button("Clone Teacher Voice"):
-                try:
-                    res = clone_teacher_voice(clone_audio.getvalue())
-                    st.session_state.pro_custom_voice_id = getattr(res, "voice_id", None)
-                    st.success("Teacher voice cloned!")
-                except Exception as e:
-                    st.warning(f"Voice cloning unavailable: {e}")
-
-            st.divider()
-            st.caption("6. Full PDF Layout Translation")
-            doc_trans_pdf = st.file_uploader("Translate Entire PDF", type=["pdf"], key="doc_trans_up")
-            if doc_trans_pdf and st.button("Start PDF Translation Job"):
-                try:
-                    job = submit_document_translation_job(
-                        doc_trans_pdf.getvalue(), doc_trans_pdf.name, [lang_code]
-                    )
-                    st.success(f"Translation job queued: {getattr(job, 'job_id', 'Started')}")
-                except Exception as e:
-                    st.warning(f"Document translation unavailable: {e}")
-
-    # --- FEATURE 1 & 2: PDF EXAM UPLOADER (VISION 2.1) & FORMULA SNAP (VISION 3B) ---
-    col_up1, col_up2 = st.columns(2)
-    with col_up1:
-        pdf_file = st.file_uploader("📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)", type=["pdf"])
-        if pdf_file and st.button("Generate Battle from PDF", use_container_width=True):
-            questions = parse_pdf_to_questions(pdf_file.getvalue(), pdf_file.name)
-            if questions:
-                st.session_state.pro_questions = questions
-                st.session_state.pro_q_idx = 0
-                st.session_state.pro_rope_offset = 0
-                st.session_state.pro_score_a = 0
-                st.session_state.pro_score_b = 0
-                st.success(f"Loaded {len(questions)} battle questions!")
-
-    with col_up2:
-        img_file = st.file_uploader("📸 Snap Single Problem Image (Sarvam Vision 3B)", type=["png", "jpg", "jpeg"])
-        if img_file and st.button("Extract Image Problem", use_container_width=True):
-            with st.spinner("Scanning problem with Sarvam Vision 3B..."):
-                ocr_res = parse_cropped_problem_vision_3b(img_file.getvalue(), img_file.name)
-                extracted = getattr(ocr_res, "text", "") or str(ocr_res)
-                st.session_state.pro_questions.insert(
-                    0,
-                    {
-                        "question": extracted[:400],
-                        "answer": "Verify with AI Tutor",
-                        "hint": "Break down the given values step by step.",
-                    },
-                )
-                st.session_state.pro_q_idx = 0
-                st.success("Image problem added to top of queue!")
-
-    if not st.session_state.pro_questions:
-        render_arena_svg(rope_pos=0, win_threshold=5)
-        st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
-        render_footer()
-        return
-
-    # --- 3D HTML5 CANVAS STADIUM RENDERER ---
-    total_q = len(st.session_state.pro_questions)
-    win_thresh = max(1, (total_q // 2) + 1)
-    render_arena_svg(
-        rope_pos=st.session_state.pro_rope_offset,
-        win_threshold=win_thresh,
-        team_a_name=f"TEAM ALPHA ({st.session_state.pro_score_a}/{total_q})",
-        team_b_name=f"TEAM OMEGA ({st.session_state.pro_score_b}/{total_q})",
-    )
-
-    # --- ACTIVE BATTLE STAGE ---
-    idx = st.session_state.pro_q_idx % total_q
-    current_q = st.session_state.pro_questions[idx]
-
-    translated_q = translate_with_model(
-        current_q["question"],
-        target_language_code=lang_code,
-        model=trans_model,
-    )
-
-    st.markdown(
-        f"""
-        <div class="question-box">
-            <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">ROUND {idx + 1} / {total_q}</div>
-            <div>{current_q['question']}</div>
-            <div style="font-size:0.85em;color:#fbbf24;margin-top:6px;">{translated_q}</div>
+def render_header() -> None:
+    """Renders a compact, responsive desktop & smartboard headline."""
+    header_html = """
+    <div style="text-align:center; padding: 2px 0 8px 0;">
+        <div style="font-size: clamp(1.15rem, 2.2vw, 1.85rem); font-weight: 800;
+                    background: linear-gradient(90deg, #38bdf8, #f8fafc, #fbbf24);
+                    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+                    letter-spacing: 0.4px;">
+            🪢 Sarvam Tug-of-War Maths &amp; Engineering Arena
         </div>
+        <div style="font-size: clamp(0.72rem, 1vw, 0.88rem); color: #94a3b8; margin-top: 1px;">
+            Multilingual Bharat STEM Battle • Powered by Sarvam Translate, Bulbul v4 &amp; Sarvam-105B
+        </div>
+    </div>
+    """
+    st.markdown(header_html, unsafe_allow_html=True)
+
+
+def inject_kiosk_css() -> None:
+    """Injects responsive dark-mode CSS for Mobile, Tablet, and Laptop/Smartboard."""
+    st.markdown(
+        """
+        <style>
+        .stApp {
+            background-color: #0b0f19;
+            color: #f8fafc;
+        }
+        header[data-testid="stHeader"], #MainMenu, footer {
+            visibility: hidden;
+            height: 0;
+        }
+        .block-container {
+            padding-top: clamp(0.5rem, 1.5vh, 1.25rem) !important;
+            padding-bottom: clamp(3.2rem, 6vh, 4.5rem) !important;
+            padding-left: clamp(0.5rem, 2vw, 2rem) !important;
+            padding-right: clamp(0.5rem, 2vw, 2rem) !important;
+            max-width: 100% !important;
+        }
+        [data-testid="stHorizontalBlock"] {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            gap: clamp(0.4rem, 1.5vw, 1.5rem) !important;
+            align-items: stretch !important;
+            width: 100% !important;
+        }
+        [data-testid="column"], [data-testid="stColumn"] {
+            flex: 1 1 0% !important;
+            min-width: 0 !important;
+            width: auto !important;
+        }
+        .question-box {
+            background: linear-gradient(145deg, #131b2e, #1e293b);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: clamp(0.6rem, 1.5vw, 1.25rem);
+            text-align: center;
+            font-size: clamp(0.95rem, 2.2vw, 1.75rem);
+            font-weight: 700;
+            color: #ffffff;
+            margin-bottom: clamp(0.5rem, 1.2vh, 1rem);
+            word-wrap: break-word;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.35);
+        }
+        div.stButton > button {
+            width: 100% !important;
+            min-height: clamp(2.6rem, 6.5vh, 4.4rem) !important;
+            font-size: clamp(0.85rem, 1.8vw, 1.45rem) !important;
+            font-weight: 700 !important;
+            border-radius: 10px !important;
+            border: 1px solid #475569 !important;
+            background-color: #1e293b !important;
+            color: #f1f5f9 !important;
+            padding: clamp(0.25rem, 0.8vw, 0.75rem) !important;
+            transition: transform 0.1s ease, background-color 0.15s ease !important;
+            white-space: normal !important;
+            line-height: 1.2 !important;
+        }
+        div.stButton > button:hover {
+            background-color: #334155 !important;
+            border-color: #38bdf8 !important;
+            color: #ffffff !important;
+        }
+        div.stButton > button:active {
+            transform: scale(0.97) !important;
+        }
+        @media (max-width: 640px) {
+            .stApp { overflow-y: auto !important; }
+            .brand-footer { font-size: 0.68rem !important; padding: 4px 8px !important; }
+        }
+        @media (min-width: 641px) and (max-width: 1024px) {
+            div.stButton > button { min-height: 3.4rem !important; font-size: 1.1rem !important; }
+        }
+        @media (min-width: 1025px) {
+            .brand-footer { font-size: 0.85rem !important; padding: 7px 16px !important; }
+        }
+        .brand-footer {
+            position: fixed; left: 0; bottom: 0; width: 100%;
+            background: rgba(15, 23, 42, 0.95);
+            border-top: 1px solid #1e293b;
+            color: #94a3b8; text-align: center;
+            z-index: 9999; backdrop-filter: blur(6px);
+        }
+        /* Vertical scroll & footer clearance */
+        html, body, .stApp, [data-testid="stAppViewContainer"], section.main {
+            overflow-y: auto !important;
+            overflow-x: hidden !important;
+            scroll-padding-bottom: 64px !important;
+        }
+        .main .block-container::after {
+            content: "";
+            display: block;
+            height: 64px;
+        }
+        </style>
         """,
         unsafe_allow_html=True,
     )
 
-    # --- FEATURE 3: READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
-    nav_col1, nav_col2, nav_col3 = st.columns([1, 1, 1])
-    with nav_col1:
-        if st.button("🔊 Read Aloud (Bulbul)", use_container_width=True):
-            speaker = st.session_state.pro_custom_voice_id or "simran_en_customer"
-            tts_res = synthesize_speech_with_fallback(
-                text=translated_q,
-                language_code=lang_code,
-                speaker=speaker,
-                preferred_model=tts_model,
-            )
-            audios = getattr(tts_res, "audios", None)
-            if audios:
-                st.audio(base64.b64decode(audios[0]), format="audio/wav")
 
-    with nav_col2:
-        if st.button("⏭️ Next Question", use_container_width=True):
-            st.session_state.pro_q_idx += 1
-            st.session_state.pro_tutor_chat = []
-            st.rerun()
+def render_arena_svg(
+    rope_pos: int = 0,
+    win_threshold: int = 5,
+    team_a_name: str = "TEAM ALPHA",
+    team_b_name: str = "TEAM OMEGA",
+) -> None:
+    """Renders a zero-CDN 3D perspective Tug-of-War stadium arena with sound effects."""
+    safe_threshold = max(1, win_threshold)
+    clamped_pos = max(-safe_threshold, min(safe_threshold, rope_pos))
+    target_x = (clamped_pos / safe_threshold) * 165.0
 
-    with nav_col3:
-        if st.button("🔄 Reset Match", use_container_width=True):
-            st.session_state.pro_rope_offset = 0
-            st.session_state.pro_score_a = 0
-            st.session_state.pro_score_b = 0
-            st.session_state.pro_q_idx = 0
-            st.rerun()
+    match_a = re.search(r"\((\d+)/(\d+)\)", team_a_name)
+    match_b = re.search(r"\((\d+)/(\d+)\)", team_b_name)
 
-    # --- FEATURE 4: SPLIT-SCREEN TEAM VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
-    st.divider()
-    team_a_col, team_b_col = st.columns(2)
+    a_wins = clamped_pos <= -safe_threshold
+    b_wins = clamped_pos >= safe_threshold
 
-    for team_label, team_key, col, pull_dir in [
-        ("🔵 TEAM ALPHA Voice Buzzer", "team_a", team_a_col, -1),
-        ("🟡 TEAM OMEGA Voice Buzzer", "team_b", team_b_col, 1),
-    ]:
-        with col:
-            st.markdown(f"#### {team_label}")
-            audio_val = st.audio_input(f"Speak answer ({selected_lang_label})", key=f"{team_key}_q{idx}")
-            if audio_val and st.button(f"⚡ Submit {team_label}", key=f"sub_{team_key}_q{idx}", use_container_width=True):
-                raw_bytes = audio_val.getvalue()
-                if use_dictate:
-                    dict_res = transcribe_dictate_structured(raw_bytes, lang_code=lang_code)
-                    transcript = dict_res["transcript"]
-                else:
-                    transcript = transcribe_team_voice(raw_bytes, lang_code=lang_code, model=stt_model)
+    if match_a and match_b:
+        score_a, total_q = int(match_a.group(1)), int(match_a.group(2))
+        score_b = int(match_b.group(1))
+        majority = (total_q // 2) + 1
+        if score_a >= majority and score_a > score_b:
+            a_wins = True
+            target_x = -165.0
+        elif score_b >= majority and score_b > score_a:
+            b_wins = True
+            target_x = 165.0
 
-                st.write(f"**Heard:** _{transcript}_")
+    team_a_wins = "true" if a_wins else "false"
+    team_b_wins = "true" if b_wins else "false"
+    html_code = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <style>
+        body {{ margin: 0; padding: 0; background: transparent; overflow: hidden; }}
+        .arena-wrapper {{
+          position: relative; width: 100%; max-width: 1200px; margin: 0 auto;
+          background: #0f172a; border: 1px solid #1e293b; border-radius: 14px;
+          box-sizing: border-box; padding: 4px;
+        }}
+        canvas {{ width: 100%; height: 225px; display: block; border-radius: 10px; }}
+      </style>
+    </head>
+    <body>
+      <div class="arena-wrapper">
+        <button id="soundToggle" style="
+          position:absolute; top:8px; right:12px; z-index:20;
+          background:rgba(15,23,42,0.85); color:#f8fafc;
+          border:1px solid #334155; border-radius:8px;
+          padding:3px 9px; font-size:12px; font-weight:700; cursor:pointer;">
+          🔊 SFX ON
+        </button>
+        <canvas id="arena3D" width="900" height="225"></canvas>
+      </div>
+      <script>
+        const canvas = document.getElementById("arena3D");
+        const ctx = canvas.getContext("2d");
+        const soundBtn = document.getElementById("soundToggle");
 
-                is_correct, conf = verify_spoken_answer(
-                    question=current_q["question"],
-                    expected_answer=current_q["answer"],
-                    spoken_text=transcript,
-                )
+        const targetX = {target_x};
+        const teamAName = {repr(team_a_name)};
+        const teamBName = {repr(team_b_name)};
+        const ropePosVal = {rope_pos};
+        const winThreshVal = {safe_threshold};
+        const teamAWins = {team_a_wins};
+        const teamBWins = {team_b_wins};
 
-                if is_correct:
-                    st.success(f"✅ Correct! Prism Confidence: {conf:.0%}")
-                    st.session_state.pro_rope_offset += pull_dir
-                    if pull_dir < 0:
-                        st.session_state.pro_score_a += 1
-                    else:
-                        st.session_state.pro_score_b += 1
-                    st.session_state.pro_q_idx += 1
-                    st.session_state.pro_tutor_chat = []
-                    st.rerun()
-                else:
-                    st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
+        let soundEnabled = true;
+        let winSoundPlayed = false;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
 
-    # --- FEATURE 5: CONVERSATIONAL AI TUTOR DRAWER (SARVAM 105B CONVERSATIONS) ---
-    st.divider()
-    with st.expander("💡 Bilingual AI Tutor Chat (Sarvam 105B Conversations)", expanded=False):
-        st.caption(f"Quick Hint: {current_q.get('hint', '')}")
-        for msg in st.session_state.pro_tutor_chat:
-            if msg["role"] != "system":
-                with st.chat_message(msg["role"]):
-                    st.write(msg["content"])
+        function ensureAudio() {{
+          if (!audioCtx && AudioCtx) audioCtx = new AudioCtx();
+          if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+        }}
 
-        user_doubt = st.chat_input("Ask a follow-up doubt in English or your selected language...")
-        if user_doubt:
-            if not st.session_state.pro_tutor_chat:
-                st.session_state.pro_tutor_chat.append(
-                    {
-                        "role": "system",
-                        "content": (
-                            f"You are a friendly Indian STEM tutor. Explain step-by-step in simple "
-                            f"{selected_lang_label} + English code-mixed style. "
-                            f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
-                        ),
-                    }
-                )
-            st.session_state.pro_tutor_chat.append({"role": "user", "content": user_doubt})
-            reply = generate_conversational_tutor_reply(st.session_state.pro_tutor_chat)
-            st.session_state.pro_tutor_chat.append({"role": "assistant", "content": reply})
-            st.rerun()
+        soundBtn.addEventListener("click", () => {{
+          soundEnabled = !soundEnabled;
+          soundBtn.textContent = soundEnabled ? "🔊 SFX ON" : "🔇 SFX OFF";
+          ensureAudio();
+        }});
 
-    render_footer()
+        window.addEventListener("pointerdown", ensureAudio, {{ once: true }});
+
+        function playPullWhoosh() {{
+          if (!soundEnabled || !audioCtx) return;
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.19);
+        }}
+
+        function playLoserFallThud() {{
+          if (!soundEnabled || !audioCtx) return;
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(135, now);
+          osc.frequency.exponentialRampToValueAtTime(34, now + 0.38);
+          gain.gain.setValueAtTime(0.45, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.43);
+        }}
+
+        function playWinnerFanfare() {{
+          if (!soundEnabled || !audioCtx) return;
+          const now = audioCtx.currentTime;
+          [523.25, 659.25, 783.99, 1046.50].forEach((freq, idx) => {{
+            const start = now + idx * 0.13;
+            const dur = idx === 3 ? 0.55 : 0.22;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, start);
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.linearRampToValueAtTime(0.22, start + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(start);
+            osc.stop(start + dur + 0.02);
+          }});
+        }}
+
+        if (ropePosVal !== 0 && !teamAWins && !teamBWins) {{
+          ensureAudio();
+          playPullWhoosh();
+        }}
+
+        const FOV = 520, CAM_Y = 125, CAM_Z = 420, HORIZON_Y = 95;
+        function project3D(x, y, z) {{
+          const scale = FOV / Math.max(80, CAM_Z + z);
+          return {{ sx: 450 + x * scale, sy: HORIZON_Y + (CAM_Y - y) * scale, scale }};
+        }}
+
+        let currentX = targetX * 0.7, velX = 0, tick = 0, fallProgress = 0.0;
+        const confetti = Array.from({{ length: 35 }}, () => ({{
+          x: (Math.random() - 0.5) * 500, y: 120 + Math.random() * 90, z: (Math.random() - 0.5) * 80,
+          vy: -(Math.random() * 1.4 + 0.6), vx: (Math.random() - 0.5) * 1.2,
+          color: ["#38bdf8", "#fbbf24", "#22c55e", "#f43f5e", "#a855f7"][Math.floor(Math.random() * 5)],
+          size: Math.random() * 4 + 3
+        }}));
+
+        function draw3DLine(x1, y1, z1, x2, y2, z2, color, width) {{
+          const p1 = project3D(x1, y1, z1), p2 = project3D(x2, y2, z2);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width * ((p1.scale + p2.scale) * 0.5);
+          ctx.lineCap = "round";
+          ctx.beginPath(); ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(p2.sx, p2.sy); ctx.stroke();
+        }}
+
+        function draw3DSphere(x, y, z, radius, baseColor, highlightColor) {{
+          const p = project3D(x, y, z), r = radius * p.scale;
+          const grad = ctx.createRadialGradient(p.sx - r * 0.3, p.sy - r * 0.3, r * 0.1, p.sx, p.sy, r);
+          grad.addColorStop(0, highlightColor); grad.addColorStop(1, baseColor);
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2); ctx.fill();
+        }}
+
+        function draw3DPlayer(x, z, mainColor, lightColor, dir, phase, isFallen, isWinner) {{
+          const shadowP = project3D(x + (isFallen ? -dir * 28 * fallProgress : 0), 0, z);
+          ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
+          ctx.beginPath();
+          ctx.ellipse(shadowP.sx, shadowP.sy, (isFallen ? 36 : 18) * shadowP.scale, 6 * shadowP.scale, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (isFallen) {{
+            const angle = -dir * (Math.PI / 2.08) * fallProgress;
+            const slideX = x - dir * 24 * fallProgress;
+            const cosA = Math.cos(angle), sinA = Math.sin(angle);
+            const rotPt = (lx, ly) => ({{ rx: slideX + (lx * cosA - ly * sinA), ry: 6 + (lx * sinA + ly * cosA) }});
+            const hip = rotPt(0, 32), shldr = rotPt(0, 72), head = rotPt(0, 88), hand1 = rotPt(-dir * 18, 64);
+            const foot1 = rotPt(-10, 0), foot2 = rotPt(12, 0);
+            draw3DLine(hip.rx, hip.ry, z, foot1.rx, foot1.ry, z - 6, mainColor, 6);
+            draw3DLine(hip.rx, hip.ry, z, foot2.rx, foot2.ry, z + 6, mainColor, 6);
+            draw3DLine(hip.rx, hip.ry, z, shldr.rx, shldr.ry, z, mainColor, 8);
+            draw3DLine(shldr.rx, shldr.ry, z, hand1.rx, hand1.ry, z + 8, lightColor, 5);
+            draw3DSphere(head.rx, head.ry, z, 12, mainColor, lightColor);
+            return;
+          }}
+
+          if (isWinner) {{
+            const jumpY = Math.abs(Math.sin(phase * 1.4)) * 22, wave = Math.sin(phase * 2.0) * 6;
+            draw3DLine(x, 34 + jumpY, z, x - 12, jumpY, z - 6, mainColor, 6);
+            draw3DLine(x, 34 + jumpY, z, x + 12, jumpY, z + 6, mainColor, 6);
+            draw3DLine(x, 34 + jumpY, z, x, 74 + jumpY, z, mainColor, 8);
+            draw3DLine(x, 66 + jumpY, z, x - 18, 94 + jumpY + wave, z + 8, lightColor, 5);
+            draw3DLine(x, 66 + jumpY, z, x + 18, 94 + jumpY - wave, z - 8, lightColor, 5);
+            draw3DSphere(x, 90 + jumpY, z, 12, mainColor, lightColor);
+            return;
+          }}
+
+          const pullPulse = Math.sin(phase) * 4;
+          const leanX = dir * 16 + dir * pullPulse * 0.4, stride = Math.cos(phase) * 7;
+          const shldrX = x + leanX, handX = x - dir * 18 + pullPulse * 0.5;
+          draw3DLine(x, 34, z, x + dir * 15 - stride, 0, z - 7, mainColor, 6);
+          draw3DLine(x, 34, z, x - dir * 15 + stride, 0, z + 7, mainColor, 6);
+          draw3DLine(x, 34, z, shldrX, 74, z, mainColor, 8.5);
+          draw3DLine(shldrX, 68, z - 6, handX, 52, 0, lightColor, 5);
+          draw3DLine(shldrX, 68, z + 6, handX, 52, 0, lightColor, 5);
+          draw3DSphere(x + leanX * 1.2, 89 + Math.abs(pullPulse) * 0.3, z, 12, mainColor, lightColor);
+        }}
+
+        function render() {{
+          tick += 0.14;
+          if (teamAWins || teamBWins) {{
+            fallProgress = Math.min(1.0, fallProgress + 0.055);
+            if (!winSoundPlayed) {{
+              winSoundPlayed = true; ensureAudio();
+              setTimeout(playLoserFallThud, 350); setTimeout(playWinnerFanfare, 750);
+            }}
+          }}
+          velX = (velX + (targetX - currentX) * 0.085) * 0.78;
+          currentX += velX;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          const fl = project3D(-430, 0, -95), fr = project3D(430, 0, -95);
+          const bl = project3D(-430, 0, 120), br = project3D(430, 0, 120);
+          const turfGrad = ctx.createLinearGradient(0, bl.sy, 0, fl.sy);
+          turfGrad.addColorStop(0, "#0f172a"); turfGrad.addColorStop(1, "#1e293b");
+          ctx.fillStyle = turfGrad;
+          ctx.beginPath(); ctx.moveTo(bl.sx, bl.sy); ctx.lineTo(br.sx, br.sy);
+          ctx.lineTo(fr.sx, fr.sy); ctx.lineTo(fl.sx, fl.sy); ctx.closePath(); ctx.fill();
+
+          for (let gx = -360; gx <= 360; gx += 90) draw3DLine(gx, 0, -90, gx, 0, 110, "rgba(51, 65, 85, 0.45)", 1.5);
+          draw3DLine(-420, 0, -90, 420, 0, -90, "#334155", 3);
+          draw3DLine(-165, 0, -85, -165, 0, 95, "#38bdf8", 3);
+          draw3DLine(165, 0, -85, 165, 0, 95, "#fbbf24", 3);
+
+          ctx.save();
+          ctx.setLineDash([7, 5]);
+          draw3DLine(0, 0, -88, 0, 0, 100, "#ef4444", 3.5);
+          ctx.restore();
+
+          ctx.font = "bold 13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#f87171";
+          let statusText = `3D ARENA • VICTORY LINE (${{ropePosVal}} / ±${{winThreshVal}})`;
+          if (teamAWins) statusText = `🏆 ${{teamAName}} WINS THE MATCH!`;
+          if (teamBWins) statusText = `🏆 ${{teamBName}} WINS THE MATCH!`;
+          ctx.fillText(statusText, 450, 22);
+
+          ctx.font = "bold 16px sans-serif";
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillText(teamAName, 140, 28);
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillText(teamBName, 740, 28);
+
+          const ropeY = 52 - fallProgress * 46 + (fallProgress > 0 ? 0 : Math.sin(tick * 3.5) * 1.4);
+          const knotX = currentX;
+          draw3DLine(knotX - 230, ropeY, 0, knotX + 230, ropeY, 0, "#d97706", 7);
+
+          const kp = project3D(knotX, ropeY, 0);
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(kp.sx, kp.sy);
+          ctx.lineTo(kp.sx - 10 * kp.scale, kp.sy + 26 * kp.scale);
+          ctx.lineTo(kp.sx + 10 * kp.scale, kp.sy + 26 * kp.scale);
+          ctx.closePath();
+          ctx.fill();
+          draw3DSphere(knotX, ropeY, 0, 6.5, "#ef4444", "#ffffff");
+
+          const winPullA = teamAWins ? 55 : 0;
+          const winPullB = teamBWins ? -55 : 0;
+          const roster = [
+            {{ x: knotX - 195 + winPullA, z: 14,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick,       fall: teamBWins, win: teamAWins }},
+            {{ x: knotX - 140 + winPullA, z: -10, c1: "#0284c7", c2: "#7dd3fc", dir: -1, ph: tick + 0.9, fall: teamBWins, win: teamAWins }},
+            {{ x: knotX - 85  + winPullA, z: 12,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick + 1.8, fall: teamBWins, win: teamAWins }},
+            {{ x: knotX + 85  + winPullB, z: -10, c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 0.5, fall: teamAWins, win: teamBWins }},
+            {{ x: knotX + 140 + winPullB, z: 14,  c1: "#d97706", c2: "#fbbf24", dir: 1,  ph: tick + 1.4, fall: teamBWins, win: teamBWins }},
+            {{ x: knotX + 195 + winPullB, z: -8,  c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 2.3, fall: teamBWins, win: teamBWins }},
+          ];
+          roster.sort((a, b) => b.z - a.z);
+          roster.forEach(p => draw3DPlayer(p.x, p.z, p.c1, p.c2, p.dir, p.ph, p.fall, p.win));
+
+          if (teamAWins || teamBWins) {{
+            confetti.forEach(c => {{
+              c.y += c.vy;
+              c.x += c.vx;
+              if (c.y < 0) {{
+                c.y = 140;
+                c.x = (teamAWins ? -120 : 120) + (Math.random() - 0.5) * 220;
+              }}
+              const cp = project3D(c.x, c.y, c.z);
+              ctx.fillStyle = c.color;
+              ctx.fillRect(cp.sx, cp.sy, c.size * cp.scale, c.size * 0.6 * cp.scale);
+            }});
+          }}
+
+          requestAnimationFrame(render);
+        }}
+
+        render();
+      </script>
+    </body>
+    </html>
+    """
+    st.iframe(html_code, height=235)
+
+
+def render_footer() -> None:
+    """Renders the fixed bottom branding bar with author and contact links."""
+    footer_html = """
+    <style>
+        .brand-footer a {
+            color: #38bdf8;
+            text-decoration: none;
+            font-weight: 600;
+            margin: 0 4px;
+        }
+        .brand-footer a:hover {
+            text-decoration: underline;
+            color: #7dd3fc;
+        }
+        .footer-separator {
+            color: #475569;
+            margin: 0 6px;
+        }
+    </style>
+    <div class="brand-footer">
+        <span>🪢 <strong>Sarvam Tug-of-War Maths &amp; Engineering Arena</strong> • Built by <strong>T A Srinivas (Srinivasta)</strong> • Tanakala AI Solutions</span>
+        <span class="footer-separator">|</span>
+        <a href="https://www.linkedin.com/in/srinivas-t-a-557637119/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <span class="footer-separator">•</span>
+        <a href="https://srinivasta.github.io" target="_blank" rel="noopener noreferrer">Website</a>
+        <span class="footer-separator">•</span>
+        <a href="mailto:tasrinivass@gmail.com">Email</a>
+    </div>
+    """
+    st.markdown(footer_html, unsafe_allow_html=True)
