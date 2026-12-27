@@ -44,9 +44,10 @@ def _doc_ai_parse_to_markdown(
         return "\n\n".join(zf.read(name).decode("utf-8") for name in md_files)
 
 
-@st.cache_data(show_spinner="Parsing exam PDF with Sarvam Document AI...")
+@st.cache_data(show_spinner="Extracting MCQs & Options with Sarvam Document AI + 105B...")
 def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
-    """Extracts MCQs/exam questions from any PDF with automatic page-limit fallback."""
+    """Extracts MCQs with options and answers from an uploaded PDF."""
+    import re
     client = get_client()
     extracted_text = ""
 
@@ -78,7 +79,6 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
         )
     except Exception:
         # 3. Fallback: Pure-Python PDF text stream extractor if PDF exceeds 20 pages without pypdf
-        import re
         import zlib
 
         chunks = []
@@ -95,27 +95,27 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
     if not extracted_text.strip():
         raise ValueError("Could not extract readable text from this PDF. Try a smaller or clearer PDF.")
 
-    # 4. Structure into Arena question cards via Sarvam-105B
+    # 4. Structure into MCQ cards with options via Sarvam-105B Conversations
     prompt = (
-        "Extract up to 10 exam questions, MCQs, or STEM problems and their exact short answers from this text. "
-        "If answer keys are missing, determine the correct short answer yourself. "
-        "Return ONLY a valid JSON list of objects with keys: 'question', 'answer', 'hint'.\n\n"
-        f"{extracted_text[:6000]}"
+        "Extract up to 10 multiple-choice questions from the text below. Skip all titles, headings, and instructions. "
+        "Return ONLY a valid JSON list of objects with these exact keys:\n"
+        "- 'question': the question stem only\n"
+        "- 'options': list of 4 option strings like ['A) ...', 'B) ...', 'C) ...', 'D) ...'] (or [] if open-ended)\n"
+        "- 'answer': the exact correct option text (e.g. 'B) 1948')\n"
+        "- 'hint': a short 1-sentence clue\n\n"
+        f"{extracted_text[:7000]}"
     )
     chat_res = client.chat.completions(
-        model="sarvam-105b",
+        model="sarvam-105b-conversations",
         messages=[
-            {
-                "role": "system",
-                "content": "You are a JSON extractor. Output ONLY a valid JSON array. No markdown, no explanation.",
-            },
+            {"role": "system", "content": "Output ONLY a raw JSON array. No markdown fences, no commentary."},
             {"role": "user", "content": prompt},
         ],
         temperature=0.1,
-        max_tokens=2048,
+        max_tokens=2500,
     )
     msg = chat_res.choices[0].message
-    raw = (getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "").strip()
+    raw = (getattr(msg, "content", None) or "").strip()
 
     start = raw.find("[")
     end = raw.rfind("]") + 1
@@ -127,28 +127,32 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
         except json.JSONDecodeError:
             pass
 
-    # Fallback: Split extracted PDF lines into question cards if model output wasn't strict JSON
-    import re
-    blocks = re.split(r"\n(?=\d+[\.\)]\s)", extracted_text.strip())
+    # 5. Smart MCQ Regex Fallback (skips '## PART' headings and parses numbered Q + A/B/C/D options)
+    clean_lines = [ln.strip() for ln in extracted_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    joined = "\n".join(clean_lines)
+    blocks = re.split(r"\n(?=(?:Q\.?\s*)?\d+[\.\)]\s)", joined)
     fallback_qs = []
     for blk in blocks:
-        clean_blk = " ".join(blk.split())
-        if len(clean_blk) > 15:
-            fallback_qs.append(
-                {
-                    "question": clean_blk[:350],
-                    "answer": "Verify with AI Tutor",
-                    "hint": "Review the options or key terms in the question.",
-                }
-            )
+        if not re.match(r"^(?:Q\.?\s*)?\d+[\.\)]\s", blk.strip()):
+            continue
+        opt_splits = re.split(r"\s+(?=[A-Da-d][\.\)]\s)", blk.strip())
+        q_stem = opt_splits[0]
+        opts = opt_splits[1:5] if len(opt_splits) > 1 else []
+        fallback_qs.append(
+            {
+                "question": q_stem[:300],
+                "options": opts,
+                "answer": opts[0] if opts else "Verify with AI Tutor",
+                "hint": "Eliminate incorrect options carefully.",
+            }
+        )
         if len(fallback_qs) >= 10:
             break
 
     if fallback_qs:
         return fallback_qs
 
-    raise ValueError("Could not structure questions from this PDF. Please try another exam PDF.")
-
+    raise ValueError("Could not detect numbered questions in this PDF. Please try another exam PDF.")
 
 def transcribe_team_voice(
     audio_bytes: bytes,
