@@ -106,14 +106,19 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
         model="sarvam-105b",
         messages=[{"role": "user", "content": prompt}],
         temperature=0.1,
+        reasoning_effort="low",
     )
-    raw = chat_res.choices[0].message.content.strip()
+    msg = chat_res.choices[0].message
+    raw = (getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "").strip()
+
+    if not raw:
+        raise ValueError("Sarvam-105B returned an empty response. Please try again.")
+
     start = raw.find("[")
     end = raw.rfind("]") + 1
     if start != -1 and end > start:
         raw = raw[start:end]
     return json.loads(raw)
-
 
 def transcribe_team_voice(
     audio_bytes: bytes,
@@ -186,8 +191,8 @@ def generate_conversational_tutor_reply(
     """Fast conversational AI Tutor turns after or between rounds."""
     client = get_client()
     res = client.chat.completions(model=model, messages=messages)
-    return res.choices[0].message.content
-
+    msg = res.choices[0].message
+    return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
 
 def translate_with_model(
     text: str,
