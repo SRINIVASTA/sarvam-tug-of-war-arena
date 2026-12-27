@@ -1,4 +1,5 @@
 import base64
+import pandas as pd
 import streamlit as st
 from src.sarvam_pro_services import (
     clone_teacher_voice,
@@ -37,6 +38,7 @@ def _init_pro_state() -> None:
         "pro_score_b": 0,
         "pro_tutor_chat": [],
         "pro_custom_voice_id": None,
+        "pro_logs": [],
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -48,13 +50,65 @@ def render_pro_mode() -> None:
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
 
-    # --- SIDEBAR: 6 ENGINE SETTINGS & OPTIONAL TOOLS ---
-    with st.sidebar:
-        st.markdown("### 🌐 Arena Language")
-        selected_lang_label = st.selectbox("Target Indian Language", list(LANG_OPTIONS.keys()))
+    # --- TOP CONTROL BAR (MATCHING CLASSIC MODE: LANGUAGE, QUESTIONS, RESET, CSV) ---
+    top_c1, top_c2, top_c3, top_c4 = st.columns([2, 2, 1, 1])
+
+    with top_c1:
+        selected_lang_label = st.selectbox(
+            "🌐 Language",
+            list(LANG_OPTIONS.keys()),
+            key="pro_lang_select",
+        )
         lang_code = LANG_OPTIONS[selected_lang_label]
 
-        with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=False):
+    with top_c2:
+        total_loaded = len(st.session_state.pro_questions)
+        if total_loaded > 0:
+            q_labels = [
+                f"Q{i+1}: {q['question'][:32]}..."
+                for i, q in enumerate(st.session_state.pro_questions)
+            ]
+            chosen_idx = st.selectbox(
+                "📋 Jump to Question",
+                range(total_loaded),
+                index=st.session_state.pro_q_idx % total_loaded,
+                format_func=lambda i: q_labels[i],
+                key="pro_q_jump",
+            )
+            if chosen_idx != (st.session_state.pro_q_idx % total_loaded):
+                st.session_state.pro_q_idx = chosen_idx
+                st.session_state.pro_tutor_chat = []
+                st.rerun()
+        else:
+            st.selectbox("📋 Questions", ["Upload PDF / Image below"], disabled=True, key="pro_q_empty")
+
+    with top_c3:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+        if st.button("🔄 Reset Match", key="pro_top_reset", use_container_width=True):
+            st.session_state.pro_rope_offset = 0
+            st.session_state.pro_score_a = 0
+            st.session_state.pro_score_b = 0
+            st.session_state.pro_q_idx = 0
+            st.session_state.pro_logs = []
+            st.rerun()
+
+    with top_c4:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+        if st.session_state.pro_logs:
+            csv_bytes = pd.DataFrame(st.session_state.pro_logs).to_csv(index=False).encode("utf-8")
+            st.download_button(
+                "📥 CSV Logs",
+                data=csv_bytes,
+                file_name="sarvam_pro_arena_telemetry.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+        else:
+            st.button("📥 CSV Logs", disabled=True, use_container_width=True, key="pro_csv_disabled")
+
+    # --- SIDEBAR: 6 ENGINE SETTINGS & OPTIONAL TOOLS ---
+    with st.sidebar:
+        with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=True):
             stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v4", "saaras:v3"], index=0)
             tts_model = st.radio("2. TTS Engine (Bulbul)", ["bulbul:v4-flash", "bulbul:v3"], index=0)
             trans_model = st.radio(
@@ -124,6 +178,7 @@ def render_pro_mode() -> None:
                             0,
                             {
                                 "question": extracted[:400],
+                                "options": [],
                                 "answer": "Verify with AI Tutor",
                                 "hint": "Break down the given values step by step.",
                             },
@@ -154,7 +209,6 @@ def render_pro_mode() -> None:
     current_q = st.session_state.pro_questions[idx]
     options = current_q.get("options", [])
 
-    # Combine question + options for bilingual translation & TTS
     full_q_text = current_q["question"]
     if options:
         full_q_text += "\n" + "  |  ".join(options)
@@ -181,8 +235,9 @@ def render_pro_mode() -> None:
         """,
         unsafe_allow_html=True,
     )
+
     # --- FEATURE 3: READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
-    nav_col1, nav_col2, nav_col3 = st.columns([1, 1, 1])
+    nav_col1, nav_col2 = st.columns([1, 1])
     with nav_col1:
         if st.button("🔊 Read Aloud (Bulbul)", use_container_width=True):
             speaker = st.session_state.pro_custom_voice_id or "simran_en_customer"
@@ -202,21 +257,13 @@ def render_pro_mode() -> None:
             st.session_state.pro_tutor_chat = []
             st.rerun()
 
-    with nav_col3:
-        if st.button("🔄 Reset Match", use_container_width=True):
-            st.session_state.pro_rope_offset = 0
-            st.session_state.pro_score_a = 0
-            st.session_state.pro_score_b = 0
-            st.session_state.pro_q_idx = 0
-            st.rerun()
-
-    # --- FEATURE 4: SPLIT-SCREEN TEAM VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
+    # --- FEATURE 4: SPLIT-SCREEN TEAM TAP + VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
     st.divider()
     team_a_col, team_b_col = st.columns(2)
 
     for team_label, team_key, col, pull_dir in [
-        ("🔵 TEAM ALPHA Voice Buzzer", "team_a", team_a_col, -1),
-        ("🟡 TEAM OMEGA Voice Buzzer", "team_b", team_b_col, 1),
+        ("🔵 TEAM ALPHA", "team_a", team_a_col, -1),
+        ("🟡 TEAM OMEGA", "team_b", team_b_col, 1),
     ]:
         with col:
             st.markdown(f"#### {team_label}")
@@ -226,7 +273,21 @@ def render_pro_mode() -> None:
                     if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_q{idx}_{o_i}", use_container_width=True):
                         expected = current_q["answer"].strip().lower()
                         chosen = opt_text.strip().lower()
-                        if chosen == expected or expected in chosen or chosen in expected:
+                        is_tap_ok = (chosen == expected) or (expected in chosen) or (chosen in expected)
+                        st.session_state.pro_logs.append(
+                            {
+                                "Team": team_label,
+                                "Question_No": idx + 1,
+                                "Language": selected_lang_label,
+                                "Question": current_q["question"],
+                                "Input_Mode": "Tap Option",
+                                "Spoken_Or_Selected": opt_text,
+                                "Correct_Answer": current_q["answer"],
+                                "Is_Correct": is_tap_ok,
+                                "Prism_Confidence": 1.0 if is_tap_ok else 0.0,
+                            }
+                        )
+                        if is_tap_ok:
                             st.toast(f"✅ {team_label}: Correct!", icon="🔥")
                             st.session_state.pro_rope_offset += pull_dir
                             if pull_dir < 0:
@@ -240,7 +301,7 @@ def render_pro_mode() -> None:
                             st.toast(f"❌ Wrong! Answer: {current_q['answer']}", icon="⚠️")
 
             audio_val = st.audio_input(f"Or speak answer ({selected_lang_label})", key=f"{team_key}_q{idx}")
-            if audio_val and st.button(f"⚡ Submit {team_label}", key=f"sub_{team_key}_q{idx}", use_container_width=True):
+            if audio_val and st.button(f"⚡ Submit {team_label} Voice", key=f"sub_{team_key}_q{idx}", use_container_width=True):
                 raw_bytes = audio_val.getvalue()
                 if use_dictate:
                     dict_res = transcribe_dictate_structured(raw_bytes, lang_code=lang_code)
@@ -256,6 +317,20 @@ def render_pro_mode() -> None:
                     spoken_text=transcript,
                 )
 
+                st.session_state.pro_logs.append(
+                    {
+                        "Team": team_label,
+                        "Question_No": idx + 1,
+                        "Language": selected_lang_label,
+                        "Question": current_q["question"],
+                        "Input_Mode": "Voice (Saaras + Prism)",
+                        "Spoken_Or_Selected": transcript,
+                        "Correct_Answer": current_q["answer"],
+                        "Is_Correct": is_correct,
+                        "Prism_Confidence": round(conf, 3),
+                    }
+                )
+
                 if is_correct:
                     st.success(f"✅ Correct! Prism Confidence: {conf:.0%}")
                     st.session_state.pro_rope_offset += pull_dir
@@ -268,6 +343,7 @@ def render_pro_mode() -> None:
                     st.rerun()
                 else:
                     st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
+
     # --- FEATURE 5: CONVERSATIONAL AI TUTOR DRAWER (SARVAM 105B CONVERSATIONS) ---
     st.divider()
     with st.expander("💡 Bilingual AI Tutor Chat (Sarvam 105B Conversations)", expanded=False):
