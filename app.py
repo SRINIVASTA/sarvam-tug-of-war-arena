@@ -435,13 +435,19 @@ def render_battle_stage() -> None:
         render_team_panel("B", max_q)
     elif my_team == "SPECTATOR":
         st.info("👀 **Spectator Mode** — Watching live match between Team A and Team B.")
+        sc1, sc2 = st.columns(2)
+        with sc1:
+            if not a_done:
+                render_bilingual_card("🔵", st.session_state.q_count_a + 1, st.session_state.prob_a, max_q)
+        with sc2:
+            if not b_done:
+                render_bilingual_card("🟡", st.session_state.q_count_b + 1, st.session_state.prob_b, max_q)
     else:
         col_a, col_b = st.columns(2)
         with col_a:
             render_team_panel("A", max_q)
         with col_b:
             render_team_panel("B", max_q)
-
 
 if is_remote_room:
     @st.fragment(run_every=1.5)
