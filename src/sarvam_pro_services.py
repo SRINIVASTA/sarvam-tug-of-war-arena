@@ -258,6 +258,8 @@ def transcribe_team_voice(
                 "model": candidate_model,
                 "language_code": lang_code,
             }
+            if candidate_model == "saaras:v3":
+                kwargs["mode"] = "codemix"
             if keyterms:
                 kwargs["keyterms"] = keyterms[:50]
             response = client.speech_to_text.transcribe(**kwargs)
