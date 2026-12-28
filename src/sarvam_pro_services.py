@@ -1,6 +1,8 @@
+import hashlib
 import io
 import json
 import os
+import re
 import time
 import urllib.request
 import zipfile
@@ -19,7 +21,7 @@ def _doc_ai_parse_to_markdown(
     filename: str,
     mime_type: str,
     language: str = "en-IN",
-    poll_interval: float = 2.5,
+    poll_interval: float = 1.5,
 ) -> str:
     """Runs Sarvam Document AI async job and returns concatenated Markdown."""
     job = client.doc_ai.parse(
@@ -44,69 +46,70 @@ def _doc_ai_parse_to_markdown(
         return "\n\n".join(zf.read(name).decode("utf-8") for name in md_files)
 
 
-def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
-    """Extracts MCQs with options and answers from an uploaded PDF."""
-    import re
+@st.cache_data(show_spinner=False)
+def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[dict]:
+    """Fast-path local text check + Sarvam Document AI (Vision 2.1) + 105B JSON structuring."""
     client = get_client()
     extracted_text = ""
 
-    # 1. Trim large PDFs to first 10 pages & extract fast text backup if pypdf is installed
-    trimmed_bytes = pdf_bytes
-    pypdf_text = ""
+    # 1. Instant local text extraction (< 0.1s) for digital exam PDFs
     try:
-        from pypdf import PdfReader, PdfWriter
-
+        from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(pdf_bytes))
-        pypdf_text = "\n".join(page.extract_text() or "" for page in reader.pages[:15])
-        if len(reader.pages) > 10:
-            writer = PdfWriter()
-            for page in reader.pages[:10]:
-                writer.add_page(page)
-            buf = io.BytesIO()
-            writer.write(buf)
-            trimmed_bytes = buf.getvalue()
+        extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages[:15]).strip()
     except Exception:
         pass
 
-    # 2. Primary: Sarvam Document AI (Vision 2.1)
-    try:
-        extracted_text = _doc_ai_parse_to_markdown(
-            client=client,
-            file_bytes=trimmed_bytes,
-            filename=filename,
-            mime_type="application/pdf",
-            language="en-IN",
-            poll_interval=2.0,
-        )
-    except Exception:
-        extracted_text = pypdf_text
+    # 2. If scanned/image PDF (no embedded text), run Sarvam Document AI (Vision 2.1)
+    if len(extracted_text) < 100:
+        trimmed_bytes = pdf_bytes
+        try:
+            from pypdf import PdfReader, PdfWriter
+            reader = PdfReader(io.BytesIO(pdf_bytes))
+            if len(reader.pages) > 10:
+                writer = PdfWriter()
+                for page in reader.pages[:10]:
+                    writer.add_page(page)
+                buf = io.BytesIO()
+                writer.write(buf)
+                trimmed_bytes = buf.getvalue()
+        except Exception:
+            pass
+
+        try:
+            extracted_text = _doc_ai_parse_to_markdown(
+                client=client,
+                file_bytes=trimmed_bytes,
+                filename=filename,
+                mime_type="application/pdf",
+                language="en-IN",
+                poll_interval=1.5,
+            )
+        except Exception:
+            import zlib
+            chunks = []
+            for stream in re.findall(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, flags=re.S):
+                try:
+                    decompressed = zlib.decompress(stream)
+                    texts = re.findall(rb"\(([^()]{2,200})\)", decompressed)
+                    if texts:
+                        chunks.append(" ".join(t.decode("latin-1", errors="ignore") for t in texts))
+                except Exception:
+                    continue
+            extracted_text = "\n".join(chunks)
 
     if not extracted_text.strip():
-        # 3. Fallback: Pure-Python PDF text stream extractor
-        import zlib
-        chunks = []
-        for stream in re.findall(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, flags=re.S):
-            try:
-                decompressed = zlib.decompress(stream)
-                texts = re.findall(rb"\(([^()]{2,200})\)", decompressed)
-                if texts:
-                    chunks.append(" ".join(t.decode("latin-1", errors="ignore") for t in texts))
-            except Exception:
-                continue
-        extracted_text = "\n".join(chunks)
+        raise ValueError("Could not extract readable text from this PDF. Try a clearer or text-based PDF.")
 
-    if not extracted_text.strip():
-        raise ValueError("Could not extract readable text from this PDF. Try a smaller or clearer PDF.")
-
-    # 4. Structure into MCQ cards with options via Sarvam-105B Conversations
+    # 3. Structure into MCQ cards via Sarvam-105B Conversations
     prompt = (
-        "Extract up to 10 multiple-choice questions from the text below. Skip all titles, headings, and instructions. "
+        "Extract up to 15 multiple-choice questions from the text below. Skip all titles, headings, and instructions. "
         "Return ONLY a valid JSON list of objects with these exact keys:\n"
         "- 'question': the question stem only\n"
         "- 'options': list of 4 option strings like ['A) ...', 'B) ...', 'C) ...', 'D) ...'] (or [] if open-ended)\n"
         "- 'answer': the exact correct option text (e.g. 'B) 1948')\n"
         "- 'hint': a short 1-sentence clue\n\n"
-        f"{extracted_text[:7000]}"
+        f"{extracted_text[:5500]}"
     )
     chat_res = client.chat.completions(
         model="sarvam-105b-conversations",
@@ -115,7 +118,7 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
             {"role": "user", "content": prompt},
         ],
         temperature=0.1,
-        max_tokens=2500,
+        max_tokens=2200,
     )
     msg = chat_res.choices[0].message
     raw = (getattr(msg, "content", None) or "").strip()
@@ -130,7 +133,7 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
         except json.JSONDecodeError:
             pass
 
-    # 5. Smart MCQ Regex Fallback (skips '## PART' headings and parses numbered Q + A/B/C/D options)
+    # 4. Smart MCQ Regex Fallback
     clean_lines = [ln.strip() for ln in extracted_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
     joined = "\n".join(clean_lines)
     blocks = re.split(r"\n(?=(?:Q\.?\s*)?\d+[\.\)]\s)", joined)
@@ -149,7 +152,7 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
                 "hint": "Eliminate incorrect options carefully.",
             }
         )
-        if len(fallback_qs) >= 10:
+        if len(fallback_qs) >= 15:
             break
 
     if fallback_qs:
@@ -157,6 +160,11 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
 
     raise ValueError("Could not detect numbered questions in this PDF. Please try another exam PDF.")
 
+
+def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
+    """Cached entry point for PDF MCQ extraction."""
+    pdf_hash = hashlib.md5(pdf_bytes).hexdigest()
+    return _cached_pdf_extract(pdf_hash, pdf_bytes, filename)
 def transcribe_team_voice(
     audio_bytes: bytes,
     lang_code: str = "te-IN",
@@ -223,13 +231,14 @@ def verify_spoken_answer(
     prob_yes = float(response.answers["is_match"].noul)
     return (prob_yes >= threshold), prob_yes
 
+
 def generate_conversational_tutor_reply(
     messages: list[dict],
     model: str = "sarvam-105b-conversations",
 ) -> str:
     """Fast conversational AI Tutor turns after or between rounds."""
     client = get_client()
-    res = client.chat.completions(model=model, messages=messages)
+    res = client.chat.completions(model=model, messages=messages, max_tokens=600)
     msg = res.choices[0].message
     return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
 
@@ -246,7 +255,6 @@ def translate_with_model(
     if not text or not text.strip():
         return ""
 
-    # Normalize short names to exact API model IDs
     model_map = {
         "sarvam-translate": "sarvam-translate:v1",
         "mayura": "mayura:v1",
@@ -271,7 +279,7 @@ def translate_with_model(
 def synthesize_speech_with_fallback(
     text: str,
     language_code: str = "hi-IN",
-    speaker: str = "simran_en_customer",
+    speaker: str = "payal_en_edtech",
     preferred_model: str = "bulbul:v4-flash",
     fallback_model: str = "bulbul:v3",
 ):
@@ -279,14 +287,14 @@ def synthesize_speech_with_fallback(
     client = get_client()
     try:
         return client.text_to_speech.convert(
-            text=text,
+            text=text[:500],
             language_code=language_code,
             model=preferred_model,
             speaker=speaker,
         )
     except Exception:
         return client.text_to_speech.convert(
-            text=text,
+            text=text[:500],
             language_code=language_code,
             model=fallback_model,
             speaker=speaker,
@@ -304,7 +312,7 @@ def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem
         filename=filename,
         mime_type=mime_type,
         language="en-IN",
-        poll_interval=2.0,
+        poll_interval=1.5,
     )
 
 
@@ -337,29 +345,59 @@ def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
         raise AttributeError("Dubbing client method is not exposed in this sarvamai SDK version.")
     return dubbing_api.create(file=(filename, media_bytes), target_language=target_language)
 
+
 def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> dict:
-    """Transcribes a spoken command via Saaras and maps it to a Pro Arena UI action."""
-    client = get_client()
+    """Transcribes via Saaras and routes common commands in 0ms locally (105B fallback for complex phrases)."""
     transcript = transcribe_team_voice(audio_bytes, lang_code=lang_code, model="saaras:v4")
-    if not transcript.strip():
+    clean = transcript.strip()
+    if not clean:
         return {"action": "none", "value": "", "transcript": ""}
 
+    low = clean.lower()
+
+    # Fast 0ms local routing for common commands (avoids 3-5s LLM latency)
+    if any(w in low for w in ("upload", "file", "pdf", "image", "అప్‌లోడ్", "अपलोड")):
+        return {"action": "open_upload", "value": "", "transcript": clean}
+    if any(w in low for w in ("reset", "restart", "రీసెట్", "रीसेट")):
+        return {"action": "reset_match", "value": "", "transcript": clean}
+    if any(w in low for w in ("csv", "download", "report", "డౌన్‌లోడ్", "डाउनलोड")):
+        return {"action": "download_csv", "value": "", "transcript": clean}
+    if any(w in low for w in ("read", "aloud", "speak", "చదువు", "पढ़ो")):
+        return {"action": "read_aloud", "value": "", "transcript": clean}
+    if any(w in low for w in ("next", "skip", "తర్వాత", "अगला")):
+        return {"action": "next_question", "value": "", "transcript": clean}
+
+    lang_map = {
+        "english": "English Only",
+        "telugu": "English + Telugu (తెలుగు)",
+        "తెలుగు": "English + Telugu (తెలుగు)",
+        "hindi": "English + Hindi (हिन्दी)",
+        "हिन्दी": "English + Hindi (हिन्दी)",
+        "हिंदी": "English + Hindi (हिन्दी)",
+        "tamil": "English + Tamil (தமிழ்)",
+        "kannada": "English + Kannada (ಕನ್ನಡ)",
+        "malayalam": "English + Malayalam (മലയാളം)",
+        "marathi": "English + Marathi (मराठी)",
+        "bengali": "English + Bengali (বাংলা)",
+        "gujarati": "English + Gujarati (ગુજરાતી)",
+        "punjabi": "English + Punjabi (ਪੰਜਾਬੀ)",
+        "odia": "English + Odia (ଓଡ଼ିଆ)",
+    }
+    for kw, target_lbl in lang_map.items():
+        if kw in low:
+            return {"action": "set_language", "value": target_lbl, "transcript": clean}
+
+    for q_num in ("50", "20", "10", "7", "5", "3"):
+        if f"{q_num} question" in low or f"set {q_num}" in low:
+            return {"action": "set_questions", "value": q_num, "transcript": clean}
+
+    # Complex / Team Answer fallback via Sarvam-105B
+    client = get_client()
     prompt = (
-        "Map the user's spoken arena command (which may be in English, Telugu, Hindi, Tamil, etc.) to ONE JSON object.\n"
-        "Allowed actions:\n"
-        "- {'action': 'set_language', 'value': '<one of: English Only, English + Telugu (తెలుగు), English + Hindi (हिन्दी), "
-        "English + Tamil (தமிழ்), English + Kannada (ಕನ್ನಡ), English + Malayalam (മലയാളം), English + Marathi (मराठी), "
-        "English + Bengali (বাংলা), English + Gujarati (ગુજરાતી), English + Punjabi (ਪੰਜਾਬੀ), English + Odia (ଓଡ଼ିଆ)>'}\n"
-        "- {'action': 'set_questions', 'value': '<3, 5, 7, 10, 20, or 50>'}\n"
-        "- {'action': 'reset_match', 'value': ''}\n"
-        "- {'action': 'download_csv', 'value': ''}\n"
-        "- {'action': 'open_upload', 'value': ''}\n"
-        "- {'action': 'next_question', 'value': ''}\n"
-        "- {'action': 'read_aloud', 'value': ''}\n"
-        "- {'action': 'answer_alpha', 'value': '<spoken answer or option letter>'}\n"
-        "- {'action': 'answer_omega', 'value': '<spoken answer or option letter>'}\n"
-        "- {'action': 'none', 'value': ''}\n"
-        f"Spoken command: {transcript}"
+        "Map the spoken arena command to ONE JSON object with keys 'action' and 'value'.\n"
+        "Allowed actions: 'open_upload', 'set_language', 'set_questions', 'reset_match', "
+        "'download_csv', 'next_question', 'read_aloud', 'answer_alpha', 'answer_omega', 'none'.\n"
+        f"Spoken command: {clean}"
     )
     res = client.chat.completions(
         model="sarvam-105b-conversations",
@@ -368,7 +406,7 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
             {"role": "user", "content": prompt},
         ],
         temperature=0.0,
-        max_tokens=150,
+        max_tokens=100,
     )
     raw = (getattr(res.choices[0].message, "content", None) or "").strip()
     start, end = raw.find("{"), raw.rfind("}") + 1
@@ -379,6 +417,5 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
     return {
         "action": parsed.get("action", "none"),
         "value": str(parsed.get("value", "")),
-        "transcript": transcript,
+        "transcript": clean,
     }
-
