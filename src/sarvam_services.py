@@ -66,7 +66,7 @@ def get_ai_solution(question: str, answer: str, lang_name: str) -> str:
         f"Solve '{question}' -> Answer: '{answer}'. "
         f"Explain the steps in 2 very short lines using simple {lang_name} mixed with English math terms."
     )
-        last_err = None
+    last_err = None
     for candidate_model in ("sarvam-105b", "sarvam-105b-conversations"):
         try:
             res = client.chat.completions(
