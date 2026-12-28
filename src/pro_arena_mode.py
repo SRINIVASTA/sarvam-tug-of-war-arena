@@ -161,8 +161,6 @@ def _sync_pro_voice_params() -> None:
             st.rerun()
         else:
             st.toast(f"❌ {team_label}: Wrong ({matched_opt})", icon="⚠️")
-
-
 def render_pro_mode() -> None:
     _init_pro_state()
     _sync_pro_voice_params()
@@ -234,10 +232,7 @@ def render_pro_mode() -> None:
     selected_lang_label = st.session_state.pro_lang_label
     lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
 
-    # --- PYTHON SARVAM VOICE COMMANDER (SAARAS + 105B) ---
-    vc_col1, vc_col2 = st.columns([3.2, 1])
-    with vc_col1:
-    # --- PYTHON SARVAM VOICE COMMANDER (AUTO-RUNS WHEN YOU STOP RECORDING) ---
+    # --- PYTHON SARVAM VOICE COMMANDER (AUTO-RUNS ON STOP) ---
     cmd_audio = st.audio_input(
         f"🎙️ Sarvam Voice Commander ({lang_name} / English): Tap mic, speak ('Open upload', 'Switch to Hindi', '10 questions', 'Read aloud', 'Next', 'Reset', or 'CSV'), then tap Stop",
         key="pro_python_voice_cmd",
@@ -289,11 +284,12 @@ def render_pro_mode() -> None:
                         st.rerun()
                     else:
                         st.warning(f"Heard '{heard}', but didn't match a command. Try 'Open upload', 'Switch to Telugu', or 'Next question'.")
- # --- SIDEBAR: 7 ENGINE SETTINGS & OPTIONAL TOOLS ---
+
+    # --- SIDEBAR: 7 ENGINE SETTINGS & OPTIONAL TOOLS ---
     with st.sidebar:
         with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=True):
-            stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v4", "saaras:v3"], index=0, key="pro_stt_radio")
-            tts_model = st.radio("2. TTS Engine (Bulbul)", ["bulbul:v4-flash", "bulbul:v3"], index=0, key="pro_tts_radio")
+            stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v3", "saaras:v4"], index=0, key="pro_stt_radio")
+            tts_model = st.radio("2. TTS Engine (Bulbul)", ["bulbul:v3", "bulbul:v4-flash"], index=0, key="pro_tts_radio")
             trans_model = st.radio(
                 "3. Translation Style",
                 ["sarvam-translate", "mayura"],
@@ -398,16 +394,15 @@ def render_pro_mode() -> None:
                                     st.warning("No readable text found in the image. Try a clearer photo.")
                             except Exception as e:
                                 st.error(f"Image Processing Error: {e}")
-
-    win_thresh = st.session_state.pro_win_threshold
+ win_thresh = st.session_state.pro_win_threshold
 
     if not st.session_state.pro_questions:
         render_arena_svg(rope_pos=0, win_threshold=win_thresh)
-        st.info("Upload an exam PDF or problem screenshot above (or say 'Open upload' in the Voice Commander) to start a Pro Voice Battle.")
+        st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
         render_footer()
         return
 
-    # --- DYNAMIC PDF SECTION SWITCHER (AUTO-DETECTS PART I / PART II / ETC.) ---
+    # --- DYNAMIC PDF SECTION SWITCHER ---
     all_qs = st.session_state.pro_all_questions or st.session_state.pro_questions
     dynamic_sections = list(
         dict.fromkeys(q["section"] for q in all_qs if q.get("section") and q["section"] != "General")
@@ -478,7 +473,7 @@ def render_pro_mode() -> None:
         unsafe_allow_html=True,
     )
 
-    # --- READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
+    # --- READ ALOUD & NEXT QUESTION ---
     nav_col1, nav_col2 = st.columns([1, 1])
     with nav_col1:
         read_clicked = st.button(f"🔊 Read Aloud ({lang_name})", key="pro_read_aloud_btn", use_container_width=True)
@@ -487,7 +482,8 @@ def render_pro_mode() -> None:
             speaker = st.session_state.pro_custom_voice_id or default_speaker_id
             tts_text = full_q_text if lang_code == "en-IN" else translated_q
             tts_res = synthesize_speech_with_fallback(
-                text=tts_text,                language_code=lang_code,
+                text=tts_text,
+                language_code=lang_code,
                 speaker=speaker,
                 preferred_model=tts_model,
             )
@@ -501,7 +497,7 @@ def render_pro_mode() -> None:
             st.session_state.pro_tutor_chat = []
             st.rerun()
 
-    # --- SPLIT-SCREEN TEAM TAP + VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
+    # --- SPLIT-SCREEN TEAM TAP + AUTO-SUBMIT VOICE BUZZERS ---
     st.divider()
     team_a_col, team_b_col = st.columns(2)
 
@@ -545,52 +541,57 @@ def render_pro_mode() -> None:
                         else:
                             st.toast(f"❌ Wrong! Answer: {current_q['answer']}", icon="⚠️")
 
-            audio_val = st.audio_input(f"Or speak answer ({lang_name})", key=f"{team_key}_q{idx}")
-            if audio_val and st.button(f"⚡ Submit {team_label} Voice", key=f"sub_{team_key}_q{idx}", use_container_width=True):
-                raw_bytes = audio_val.getvalue()
-                if use_dictate:
-                    dict_res = transcribe_dictate_structured(raw_bytes, lang_code=lang_code)
-                    transcript = dict_res["transcript"]
-                else:
-                    transcript = transcribe_team_voice(raw_bytes, lang_code=lang_code, model=stt_model)
+            audio_val = st.audio_input(f"🎙️ Speak answer ({lang_name}) — auto-grades on Stop", key=f"{team_key}_q{idx}")
+            if audio_val is not None:
+                team_sig = f"{team_key}_q{idx}_{audio_val.name}_{audio_val.size}"
+                if st.session_state.get(f"last_sig_{team_key}") != team_sig:
+                    st.session_state[f"last_sig_{team_key}"] = team_sig
+                    audio_val.seek(0)
+                    raw_bytes = audio_val.read()
 
-                st.write(f"**Heard:** _{transcript}_")
-
-                is_correct, conf = verify_spoken_answer(
-                    question=current_q["question"],
-                    expected_answer=current_q["answer"],
-                    spoken_text=transcript,
-                )
-
-                st.session_state.pro_logs.append(
-                    {
-                        "Team": team_label,
-                        "Question_No": idx + 1,
-                        "Language": selected_lang_label,
-                        "Match_Target": win_thresh,
-                        "Question": current_q["question"],
-                        "Input_Mode": "Voice (Saaras + Prism)",
-                        "Spoken_Or_Selected": transcript,
-                        "Correct_Answer": current_q["answer"],
-                        "Is_Correct": is_correct,
-                        "Prism_Confidence": round(conf, 3),
-                    }
-                )
-
-                if is_correct:
-                    st.success(f"✅ Correct! Prism Confidence: {conf:.0%}")
-                    st.session_state.pro_rope_offset += pull_dir
-                    if pull_dir < 0:
-                        st.session_state.pro_score_a += 1
+                    if use_dictate:
+                        dict_res = transcribe_dictate_structured(raw_bytes, lang_code=lang_code)
+                        transcript = dict_res["transcript"]
                     else:
-                        st.session_state.pro_score_b += 1
-                    st.session_state.pro_q_idx += 1
-                    st.session_state.pro_tutor_chat = []
-                    st.rerun()
-                else:
-                    st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
+                        transcript = transcribe_team_voice(raw_bytes, lang_code=lang_code, model=stt_model)
 
-    # --- CONVERSATIONAL AI TUTOR DRAWER (SARVAM 105B CONVERSATIONS) ---
+                    st.write(f"**Heard:** _{transcript}_")
+
+                    is_correct, conf = verify_spoken_answer(
+                        question=current_q["question"],
+                        expected_answer=current_q["answer"],
+                        spoken_text=transcript,
+                    )
+
+                    st.session_state.pro_logs.append(
+                        {
+                            "Team": team_label,
+                            "Question_No": idx + 1,
+                            "Language": selected_lang_label,
+                            "Match_Target": win_thresh,
+                            "Question": current_q["question"],
+                            "Input_Mode": "Voice (Saaras + Prism)",
+                            "Spoken_Or_Selected": transcript,
+                            "Correct_Answer": current_q["answer"],
+                            "Is_Correct": is_correct,
+                            "Prism_Confidence": round(conf, 3),
+                        }
+                    )
+
+                    if is_correct:
+                        st.success(f"✅ Correct! Prism Confidence: {conf:.0%}")
+                        st.session_state.pro_rope_offset += pull_dir
+                        if pull_dir < 0:
+                            st.session_state.pro_score_a += 1
+                        else:
+                            st.session_state.pro_score_b += 1
+                        st.session_state.pro_q_idx += 1
+                        st.session_state.pro_tutor_chat = []
+                        st.rerun()
+                    else:
+                        st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
+
+    # --- CONVERSATIONAL AI TUTOR DRAWER ---
     st.divider()
     with st.expander("💡 Bilingual AI Tutor Chat (Sarvam 105B Conversations)", expanded=False):
         st.caption(f"Quick Hint: {current_q.get('hint', '')}")
@@ -607,8 +608,7 @@ def render_pro_mode() -> None:
                         "role": "system",
                         "content": (
                             f"You are a friendly Indian STEM tutor. Explain step-by-step in simple "
-                            f"{lang_name} + English code-mixed style. "
-                            f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
+                            f"{lang_name} + English code-mixed style. "                            f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
                         ),
                     }
                 )
