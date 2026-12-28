@@ -389,7 +389,7 @@ def render_pro_mode() -> None:
                                     st.session_state.pro_q_idx = 0
                                     st.session_state.pro_show_uploader = False
                                     st.rerun()
-                                                              else:
+                                else:
                                     st.warning("No readable text found in the image. Try a clearer photo.")
                             except Exception as e:
                                 st.error(f"Image Processing Error: {e}")
