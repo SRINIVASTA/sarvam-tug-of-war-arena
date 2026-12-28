@@ -4,6 +4,7 @@ import streamlit as st
 from src.sarvam_pro_services import (
     clone_teacher_voice,
     generate_conversational_tutor_reply,
+    parse_arena_voice_command,
     parse_cropped_problem_vision_3b,
     parse_pdf_to_questions,
     submit_document_translation_job,
@@ -46,6 +47,7 @@ def _init_pro_state() -> None:
         "pro_logs": [],
         "pro_show_uploader": True,
         "pro_show_csv_banner": False,
+        "pro_auto_read_aloud": False,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -61,8 +63,9 @@ def _reset_pro_match(clear_logs: bool = False) -> None:
     if clear_logs:
         st.session_state.pro_logs = []
 
+
 def _sync_pro_voice_params() -> None:
-    """Reads hands-free voice commands sent via URL query params from voice_control.py."""
+    """Executes queued voice actions from URL params or Python Sarvam Voice Commander."""
     qp = st.query_params
     cmd = (qp.get("pro_cmd") or qp.get("vc_action") or "").strip().lower()
     val = (qp.get("pro_val") or qp.get("vc_value") or "").strip().lower()
@@ -89,7 +92,7 @@ def _sync_pro_voice_params() -> None:
     if cmd == "lang" or any(k in val for k in lang_keywords):
         for k, label in lang_keywords.items():
             if k in val:
-                st.session_state["pro_lang_select"] = label
+                st.session_state.pro_lang_label = label
                 st.toast(f"🎙️ Language set to {label}", icon="🌐")
                 st.rerun()
 
@@ -97,30 +100,27 @@ def _sync_pro_voice_params() -> None:
         for opt in WIN_OPTIONS:
             if str(opt) in val:
                 st.session_state.pro_win_threshold = opt
-                st.session_state.pro_rope_offset = 0
-                st.session_state.pro_score_a = 0
-                st.session_state.pro_score_b = 0
-                st.session_state.pro_q_idx = 0
+                _reset_pro_match(clear_logs=False)
                 st.toast(f"🎙️ Match set to {opt} questions/team", icon="🏆")
                 st.rerun()
 
     if cmd == "reset":
-        st.session_state.pro_rope_offset = 0
-        st.session_state.pro_score_a = 0
-        st.session_state.pro_score_b = 0
-        st.session_state.pro_q_idx = 0
-        st.session_state.pro_logs = []
+        _reset_pro_match(clear_logs=True)
         st.toast("🎙️ Match Reset!", icon="🔄")
         st.rerun()
 
     if cmd == "upload":
-        st.session_state.pro_force_upload_open = True
+        st.session_state.pro_show_uploader = True
         st.toast("🎙️ Upload panel opened! Drop your PDF or Image below.", icon="📂")
         st.rerun()
 
     if cmd == "csv":
         st.session_state.pro_show_csv_banner = True
         st.toast("🎙️ CSV Telemetry ready at top of screen!", icon="📥")
+        st.rerun()
+
+    if cmd == "read":
+        st.session_state.pro_auto_read_aloud = True
         st.rerun()
 
     if cmd == "next" and st.session_state.pro_questions:
@@ -183,7 +183,7 @@ def render_pro_mode() -> None:
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
 
-    # --- TOP CONTROL BAR (RELIABLE SELECTBOXES + RESET + CSV) ---
+    # --- TOP CONTROL BAR ---
     top_c1, top_c2, top_c3, top_c4, top_c5 = st.columns((1.8, 2.5, 2.0, 1.2, 1.5))
 
     with top_c1:
@@ -236,29 +236,79 @@ def render_pro_mode() -> None:
     selected_lang_label = st.session_state.pro_lang_label
     lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
 
-    # --- SIDEBAR: 6 ENGINE SETTINGS & OPTIONAL TOOLS ---
+    # --- PYTHON SARVAM VOICE COMMANDER (SAARAS + 105B: UPLOAD TO CSV) ---
+    vc_col1, vc_col2 = st.columns([3.2, 1])
+    with vc_col1:
+        cmd_audio = st.audio_input(
+            f"🎙️ Sarvam Voice Commander ({lang_name} / English): Say 'Open upload', 'Switch to Hindi', '10 questions', 'Read aloud', 'Next', 'Reset', or 'CSV'",
+            key="pro_python_voice_cmd",
+        )
+    with vc_col2:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+        run_voice_cmd = st.button("⚡ Run Voice Command", key="pro_run_vc_btn", use_container_width=True)
+
+    if cmd_audio is not None and run_voice_cmd:
+        with st.spinner("Processing voice command via Saaras + Sarvam-105B..."):
+            cmd_res = parse_arena_voice_command(cmd_audio.getvalue(), lang_code=lang_code)
+            act = cmd_res.get("action", "none")
+            val = cmd_res.get("value", "")
+            heard = cmd_res.get("transcript", "")
+            st.toast(f"🎙️ Heard: '{heard}' → {act}", icon="🤖")
+
+            if act == "open_upload":
+                st.session_state.pro_show_uploader = True
+                st.rerun()
+            elif act == "set_language" and val in INDIC_LANGUAGES:
+                st.session_state.pro_lang_label = val
+                st.rerun()
+            elif act == "set_questions" and val.isdigit() and int(val) in WIN_OPTIONS:
+                st.session_state.pro_win_threshold = int(val)
+                _reset_pro_match(clear_logs=False)
+                st.rerun()
+            elif act == "reset_match":
+                _reset_pro_match(clear_logs=True)
+                st.rerun()
+            elif act == "download_csv":
+                st.session_state.pro_show_csv_banner = True
+                st.rerun()
+            elif act == "read_aloud":
+                st.session_state.pro_auto_read_aloud = True
+                st.rerun()
+            elif act == "next_question" and st.session_state.pro_questions:
+                st.session_state.pro_q_idx += 1
+                st.session_state.pro_tutor_chat = []
+                st.rerun()
+            elif act in ("answer_alpha", "answer_omega") and st.session_state.pro_questions:
+                st.query_params["pro_cmd"] = "alpha" if act == "answer_alpha" else "omega"
+                st.query_params["pro_val"] = val
+                st.rerun()
+            else:
+                st.warning(f"Heard '{heard}', but didn't match an arena command. Try 'Open upload', 'Switch to Telugu', or 'Next question'.")
+
+    # --- SIDEBAR: 7 ENGINE SETTINGS & OPTIONAL TOOLS ---
     with st.sidebar:
         with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=True):
-            stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v4", "saaras:v3"], index=0)
-            tts_model = st.radio("2. TTS Engine (Bulbul)", ["bulbul:v4-flash", "bulbul:v3"], index=0)
+            stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v4", "saaras:v3"], index=0, key="pro_stt_radio")
+            tts_model = st.radio("2. TTS Engine (Bulbul)", ["bulbul:v4-flash", "bulbul:v3"], index=0, key="pro_tts_radio")
             trans_model = st.radio(
                 "3. Translation Style",
                 ["sarvam-translate", "mayura"],
                 format_func=lambda x: "Sarvam Translate (Formal)" if x == "sarvam-translate" else "Mayura (Colloquial)",
+                key="pro_trans_radio",
             )
-            use_dictate = st.checkbox("4. Use Sarvam Dictate (Long Answers)", value=False)
+            use_dictate = st.checkbox("4. Use Sarvam Dictate (Long Answers)", value=False, key="pro_dictate_chk")
 
-            # <--- ADD THIS NEW BLOCK HERE --->
             tutor_model = st.radio(
                 "7. AI Tutor Model (Token Factory)",
                 ["sarvam-105b-conversations", "sarvam-105b", "gemma-4-31b-it"],
                 index=0,
+                key="pro_tutor_radio",
             )
 
             st.divider()
             st.caption("5. Instant Voice Cloning (Beta)")
             clone_audio = st.audio_input("Record 5s Teacher Voice Sample", key="clone_sample")
-            if clone_audio and st.button("Clone Teacher Voice"):
+            if clone_audio and st.button("Clone Teacher Voice", key="pro_clone_btn"):
                 try:
                     res = clone_teacher_voice(clone_audio.getvalue())
                     st.session_state.pro_custom_voice_id = getattr(res, "voice_id", None)
@@ -269,7 +319,7 @@ def render_pro_mode() -> None:
             st.divider()
             st.caption("6. Full PDF Layout Translation")
             doc_trans_pdf = st.file_uploader("Translate Entire PDF", type=["pdf"], key="doc_trans_up")
-            if doc_trans_pdf and st.button("Start PDF Translation Job"):
+            if doc_trans_pdf and st.button("Start PDF Translation Job", key="pro_doctrans_btn"):
                 try:
                     target_list = ["hi-IN"] if lang_code == "en-IN" else [lang_code]
                     job = submit_document_translation_job(
@@ -279,7 +329,7 @@ def render_pro_mode() -> None:
                 except Exception as e:
                     st.warning(f"Document translation unavailable: {e}")
 
-    # --- FEATURE 1 & 2: STABLE EXAM & IMAGE UPLOADERS ---
+    # --- STABLE EXAM & IMAGE UPLOADERS ---
     if st.session_state.pro_show_uploader or not st.session_state.pro_questions:
         with st.container(border=True):
             col_up1, col_up2 = st.columns(2)
@@ -339,7 +389,7 @@ def render_pro_mode() -> None:
 
     if not st.session_state.pro_questions:
         render_arena_svg(rope_pos=0, win_threshold=win_thresh)
-        st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
+        st.info("Upload an exam PDF or problem screenshot above (or say 'Open upload' in the Voice Commander) to start a Pro Voice Battle.")
         render_footer()
         return
 
@@ -389,10 +439,12 @@ def render_pro_mode() -> None:
         unsafe_allow_html=True,
     )
 
-    # --- FEATURE 3: READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
+    # --- READ ALOUD BUTTON (BULBUL V4 FLASH / V3) ---
     nav_col1, nav_col2 = st.columns([1, 1])
     with nav_col1:
-        if st.button(f"🔊 Read Aloud ({lang_name})", use_container_width=True):
+        read_clicked = st.button(f"🔊 Read Aloud ({lang_name})", key="pro_read_aloud_btn", use_container_width=True)
+        if read_clicked or st.session_state.pro_auto_read_aloud:
+            st.session_state.pro_auto_read_aloud = False
             speaker = st.session_state.pro_custom_voice_id or default_speaker_id
             tts_text = full_q_text if lang_code == "en-IN" else translated_q
             tts_res = synthesize_speech_with_fallback(
@@ -403,15 +455,15 @@ def render_pro_mode() -> None:
             )
             audios = getattr(tts_res, "audios", None)
             if audios:
-                st.audio(base64.b64decode(audios[0]), format="audio/wav")
+                st.audio(base64.b64decode(audios[0]), format="audio/wav", autoplay=True)
 
     with nav_col2:
-        if st.button("⏭️ Next Question", use_container_width=True):
+        if st.button("⏭️ Next Question", key="pro_next_q_btn", use_container_width=True):
             st.session_state.pro_q_idx += 1
             st.session_state.pro_tutor_chat = []
             st.rerun()
 
-    # --- FEATURE 4: SPLIT-SCREEN TEAM TAP + VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
+    # --- SPLIT-SCREEN TEAM TAP + VOICE BUZZERS (SAARAS + SARVAM PRISM) ---
     st.divider()
     team_a_col, team_b_col = st.columns(2)
 
@@ -500,7 +552,7 @@ def render_pro_mode() -> None:
                 else:
                     st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
 
-    # --- FEATURE 5: CONVERSATIONAL AI TUTOR DRAWER (SARVAM 105B CONVERSATIONS) ---
+    # --- CONVERSATIONAL AI TUTOR DRAWER (SARVAM 105B CONVERSATIONS) ---
     st.divider()
     with st.expander("💡 Bilingual AI Tutor Chat (Sarvam 105B Conversations)", expanded=False):
         st.caption(f"Quick Hint: {current_q.get('hint', '')}")
@@ -509,7 +561,7 @@ def render_pro_mode() -> None:
                 with st.chat_message(msg["role"]):
                     st.write(msg["content"])
 
-        user_doubt = st.chat_input("Ask a follow-up doubt in English or your selected language...")
+        user_doubt = st.chat_input("Ask a follow-up doubt in English or your selected language...", key="pro_tutor_input")
         if user_doubt:
             if not st.session_state.pro_tutor_chat:
                 st.session_state.pro_tutor_chat.append(
@@ -529,6 +581,5 @@ def render_pro_mode() -> None:
             )
             st.session_state.pro_tutor_chat.append({"role": "assistant", "content": reply})
             st.rerun()
-
 
     render_footer()
