@@ -10,7 +10,14 @@ import streamlit as st
 from sarvamai import SarvamAI
 
 def get_client() -> SarvamAI:
-    api_key = os.getenv("SARVAM_API_KEY") or st.secrets.get("SARVAM_API_KEY")
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except Exception:
+        pass
+    api_key = os.getenv("SARVAM_API_KEY") or st.secrets.get("SARVAM_API_KEY", "")
+    if not api_key:
+        st.error("⚠️ SARVAM_API_KEY is missing! Add it to .env or .streamlit/secrets.toml.")
     return SarvamAI(api_subscription_key=api_key)
 
 def _doc_ai_parse_to_markdown(
@@ -226,28 +233,34 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
 def transcribe_team_voice(
     audio_bytes: bytes,
     lang_code: str = "te-IN",
-    model: str = "saaras:v4",
+    model: str = "saaras:v3",
     mode: str = "transcribe",
     keyterms: list[str] | None = None,
 ) -> str:
-    """Transcribes spoken student answers using Sarvam Saaras (v4 with automatic v3 fallback)."""
+    """Transcribes spoken audio using Sarvam Saaras with automatic v3/v4 fallback and visible diagnostics."""
     client = get_client()
-    for candidate_model in dict.fromkeys((model, "saaras:v3")):
+    last_err = None
+    for candidate_model in dict.fromkeys((model, "saaras:v3", "saaras:v4")):
         try:
             kwargs = {
-                "file": ("answer.wav", audio_bytes, "audio/wav"),
+                "file": ("recording.wav", io.BytesIO(audio_bytes), "audio/wav"),
                 "model": candidate_model,
                 "language_code": lang_code,
-                "mode": mode,
             }
             if keyterms:
                 kwargs["keyterms"] = keyterms[:50]
             response = client.speech_to_text.transcribe(**kwargs)
-            return getattr(response, "transcript", "") or ""
+            txt = (getattr(response, "transcript", "") or "").strip()
+            if txt:
+                return txt
         except Exception as e:
-            if candidate_model == "saaras:v3":
-                st.error(f"Sarvam Saaras STT Error: {e}")
-                return ""
+            last_err = e
+            continue
+
+    if last_err:
+        st.error(f"🎙️ Sarvam Saaras STT Error: {last_err}")
+    else:
+        st.warning("🎙️ Saaras heard silence—try speaking closer to the mic for 2–3 seconds.")
     return ""
 
 def transcribe_dictate_structured(
@@ -258,7 +271,7 @@ def transcribe_dictate_structured(
     """Uses Sarvam Dictate for long-form answers and optional JSON/rule extraction."""
     client = get_client()
     kwargs = {
-        "file": ("dictation.wav", audio_bytes, "audio/wav"),
+        "file": ("dictation.wav", io.BytesIO(audio_bytes), "audio/wav"),
         "language_code": lang_code,
     }
     if output_rules:
@@ -275,24 +288,67 @@ def verify_spoken_answer(
     spoken_text: str,
     threshold: float = 0.70,
 ) -> tuple[bool, float]:
-    """Uses Sarvam Prism (~44ms) to verify if spoken text matches the solution."""
+    """Verifies spoken answer using Sarvam Prism (~44ms) with automatic Sarvam-105B fallback."""
+    if not spoken_text or not spoken_text.strip():
+        return False, 0.0
+
+    # 1. Instant local match for clear option letters or exact answer text (0ms)
+    spoken_low = spoken_text.strip().lower()
+    exp_low = expected_answer.strip().lower()
+    exp_body = re.sub(r"^[a-d]\)\s*", "", exp_low).strip()
+    opt_letter = exp_low[0] if re.match(r"^[a-d]\)", exp_low) else ""
+
+    if exp_body and exp_body in spoken_low:
+        return True, 0.99
+    if opt_letter and re.search(rf"\b(?:option\s+)?{opt_letter}\b", spoken_low):
+        return True, 0.95
+
     client = get_client()
-    response = client.decisions.create(
-        model="sarvam-prism",
-        state=(
-            f"Question: {question}\n"
-            f"Correct Answer: {expected_answer}\n"
-            f"Student Spoken Answer (may be in English or an Indian language like 'Option B' / 'ఆప్షన్ బి'): {spoken_text}"
-        ),
-        questions={
-            "is_match": {
-                "type": "noul",
-                "instructions": "Does the student's spoken answer match the correct answer or correct option letter?",
-            }
-        },
-    )
-    prob_yes = float(response.answers["is_match"].noul)
-    return (prob_yes >= threshold), prob_yes
+
+    # 2. Primary: Sarvam Prism (~44ms)
+    try:
+        response = client.decisions.create(
+            model="sarvam-prism",
+            state=(
+                f"Question: {question}\n"
+                f"Correct Answer: {expected_answer}\n"
+                f"Student Spoken Answer (may be in English or an Indian language): {spoken_text}"
+            ),
+            questions={
+                "is_match": {
+                    "type": "noul",
+                    "instructions": "Does the student's spoken answer match the correct answer or correct option letter?",
+                }
+            },
+        )
+        prob_yes = float(response.answers["is_match"].noul)
+        return (prob_yes >= threshold), prob_yes
+    except Exception:
+        pass
+
+    # 3. Fallback: Sarvam-105B semantic grading
+    try:
+        res = client.chat.completions(
+            model="sarvam-105b-conversations",
+            messages=[
+                {"role": "system", "content": "Reply ONLY with YES or NO."},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Question: {question}\nCorrect Answer: {expected_answer}\n"
+                        f"Student Said: {spoken_text}\nIs the student's answer correct?"
+                    ),
+                },
+            ],
+            temperature=0.0,
+            max_tokens=10,
+        )
+        ans = (getattr(res.choices[0].message, "content", None) or "").strip().upper()
+        is_ok = ans.startswith("YES")
+        return is_ok, (0.90 if is_ok else 0.15)
+    except Exception as e:
+        st.error(f"Grading Error: {e}")
+        return False, 0.0
 
 def generate_conversational_tutor_reply(
     messages: list[dict],
@@ -403,7 +459,7 @@ def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
 
 def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> dict:
     """Transcribes via Saaras and routes common commands in 0ms locally (105B fallback for complex phrases)."""
-    transcript = transcribe_team_voice(audio_bytes, lang_code=lang_code, model="saaras:v4")
+    transcript = transcribe_team_voice(audio_bytes, lang_code=lang_code, model="saaras:v3")
     clean = transcript.strip()
     if not clean:
         return {"action": "none", "value": "", "transcript": ""}
