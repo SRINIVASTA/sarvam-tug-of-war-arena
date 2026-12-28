@@ -14,29 +14,57 @@ from src.sarvam_pro_services import (
     translate_with_model,
     verify_spoken_answer,
 )
+import random
 from src.ui_components import render_arena_svg, render_footer
+
 INDIC_LANGUAGES = {
-    "English Only": ("en-IN", "English", "payal_en_edtech"),
-    "English + Telugu (తెలుగు)": ("te-IN", "Telugu", "kavitha_te_narration"),
-    "English + Hindi (हिन्दी)": ("hi-IN", "Hindi", "shruti_hi_edtech"),
-    "English + Tamil (தமிழ்)": ("ta-IN", "Tamil", "gokul_ta_narration"),
-    "English + Kannada (ಕನ್ನಡ)": ("kn-IN", "Kannada", "suchitra_kn_narration"),
-    "English + Malayalam (മലയാളം)": ("ml-IN", "Malayalam", "payal_en_edtech"),
-    "English + Marathi (मराठी)": ("mr-IN", "Marathi", "mrunal_mr_narration"),
-    "English + Bengali (বাংলা)": ("bn-IN", "Bengali", "bimal_bn_suspense"),
-    "English + Gujarati (ગુજરાતી)": ("gu-IN", "Gujarati", "payal_en_edtech"),
-    "English + Punjabi (ਪੰਜਾਬੀ)": ("pa-IN", "Punjabi", "harpreet_pa_narration"),
-    "English + Odia (ଓଡ଼ିଆ)": ("od-IN", "Odia", "payal_en_edtech"),
+    "English Only": ("en-IN", "English", "anushka"),
+    "English + Telugu (తెలుగు)": ("te-IN", "Telugu", "anushka"),
+    "English + Hindi (हिन्दी)": ("hi-IN", "Hindi", "anushka"),
+    "English + Tamil (தமிழ்)": ("ta-IN", "Tamil", "anushka"),
+    "English + Kannada (ಕನ್ನಡ)": ("kn-IN", "Kannada", "anushka"),
+    "English + Malayalam (മലയാളം)": ("ml-IN", "Malayalam", "anushka"),
+    "English + Marathi (मराठी)": ("mr-IN", "Marathi", "anushka"),
+    "English + Bengali (বাংলা)": ("bn-IN", "Bengali", "anushka"),
+    "English + Gujarati (ગુજરાતી)": ("gu-IN", "Gujarati", "anushka"),
+    "English + Punjabi (ਪੰਜਾਬੀ)": ("pa-IN", "Punjabi", "anushka"),
+    "English + Odia (ଓଡ଼ିଆ)": ("od-IN", "Odia", "anushka"),
 }
 
 WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
+
+
+def _build_team_queues(questions: list[dict], win_threshold: int) -> tuple[list[dict], list[dict]]:
+    """Builds independent, non-colliding randomized question lists for Team Alpha and Team Omega."""
+    n = len(questions)
+    if n == 0:
+        return [], []
+    if n == 1:
+        return [questions[0]] * win_threshold, [questions[0]] * win_threshold
+
+    indices = list(range(n))
+    random.shuffle(indices)
+
+    if n >= win_threshold * 2:
+        idx_a = indices[:win_threshold]
+        idx_b = indices[win_threshold : win_threshold * 2]
+    else:
+        idx_a = [indices[i % n] for i in range(win_threshold)]
+        rotated = indices[1:] + indices[:1]
+        idx_b = [rotated[i % n] for i in range(win_threshold)]
+
+    return [questions[i] for i in idx_a], [questions[i] for i in idx_b]
 
 
 def _init_pro_state() -> None:
     defaults = {
         "pro_all_questions": [],
         "pro_questions": [],
+        "pro_queue_a": [],
+        "pro_queue_b": [],
         "pro_q_idx": 0,
+        "pro_q_idx_a": 0,
+        "pro_q_idx_b": 0,
         "pro_lang_label": "English + Telugu (తెలుగు)",
         "pro_win_threshold": 5,
         "pro_rope_offset": 0,
@@ -53,15 +81,21 @@ def _init_pro_state() -> None:
         if key not in st.session_state:
             st.session_state[key] = val
 
-
 def _reset_pro_match(clear_logs: bool = False) -> None:
     st.session_state.pro_rope_offset = 0
     st.session_state.pro_score_a = 0
     st.session_state.pro_score_b = 0
     st.session_state.pro_q_idx = 0
+    st.session_state.pro_q_idx_a = 0
+    st.session_state.pro_q_idx_b = 0
+    pool = st.session_state.pro_all_questions or st.session_state.pro_questions
+    qa, qb = _build_team_queues(pool, st.session_state.pro_win_threshold)
+    st.session_state.pro_queue_a = qa
+    st.session_state.pro_queue_b = qb
     st.session_state.pro_tutor_chat = []
     if clear_logs:
         st.session_state.pro_logs = []
+
 
 
 def _sync_pro_voice_params() -> None:
