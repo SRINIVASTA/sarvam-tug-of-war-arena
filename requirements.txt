@@ -3,3 +3,5 @@ pandas>=2.2.0
 pytest>=8.0.0
 sarvamai==0.1.54a1
 pypdf
+qrcode[pil]
+pillow
