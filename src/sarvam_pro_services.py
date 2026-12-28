@@ -9,7 +9,7 @@ import zipfile
 import streamlit as st
 from sarvamai import SarvamAI
 
-CHAT_MODEL = "sarvam-m"
+CHAT_MODEL = "sarvam-105b"
 
 VALID_BULBUL_V2_SPEAKERS = {
     "anushka", "manisha", "vidya", "arya", "abhilash", "karun", "hitesh"
@@ -369,15 +369,13 @@ def verify_spoken_answer(
 
 def generate_conversational_tutor_reply(
     messages: list[dict],
-    model: str = CHAT_MODEL,
+    model: str = "sarvam-105b-conversations",
 ) -> str:
     """Fast conversational AI Tutor turns after or between rounds."""
     client = get_client()
-    api_model = CHAT_MODEL if "105b" in model else model
-    res = client.chat.completions(model=api_model, messages=messages, max_tokens=600)
+    res = client.chat.completions(model=model, messages=messages, max_tokens=600)
     msg = res.choices[0].message
     return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
-
 
 @st.cache_data(show_spinner=False)
 def translate_with_model(
