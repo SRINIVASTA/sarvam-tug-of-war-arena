@@ -285,6 +285,8 @@ def render_pro_mode() -> None:
                         st.query_params["pro_cmd"] = "alpha" if act == "answer_alpha" else "omega"
                         st.query_params["pro_val"] = val
                         st.rerun()
+                    elif any(g in heard.lower() for g in ("hello", "hi", "namaste", "నమస్కారం", "नमस्ते")):
+                        st.toast("👋 Welcome to Sarvam AI Pro Arena! Try 'Switch to Telugu' or '10 questions'.", icon="🪢")
                     else:
                         st.warning(f"Heard '{heard}', but didn't match a command. Try 'Open upload', 'Switch to Telugu', or 'Next question'.")
 
