@@ -12,7 +12,7 @@ from src.sarvam_services import (
 from src.ui_components import inject_kiosk_css, render_arena_svg, render_footer, render_header
 from src.voice_control import inject_voice_control, sync_voice_params
 
-APP_URL = "https://streamlit.app"  # Replace with your deployed Streamlit Cloud URL
+APP_URL = "https://sarvam-tug-of-war-arena-xomwrmpdfaehkunvkyfizy.streamlit.app/"  # Replace with your deployed Streamlit Cloud URL
 
 st.set_page_config(
     page_title="Sarvam Tug-of-War Maths & Engineering Arena",
