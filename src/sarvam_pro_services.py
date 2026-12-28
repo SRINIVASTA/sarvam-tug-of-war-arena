@@ -44,19 +44,20 @@ def _doc_ai_parse_to_markdown(
         return "\n\n".join(zf.read(name).decode("utf-8") for name in md_files)
 
 
-@st.cache_data(show_spinner="Extracting MCQs & Options with Sarvam Document AI + 105B...")
 def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
     """Extracts MCQs with options and answers from an uploaded PDF."""
     import re
     client = get_client()
     extracted_text = ""
 
-    # 1. Trim large PDFs to first 10 pages if pypdf is installed
+    # 1. Trim large PDFs to first 10 pages & extract fast text backup if pypdf is installed
     trimmed_bytes = pdf_bytes
+    pypdf_text = ""
     try:
         from pypdf import PdfReader, PdfWriter
 
         reader = PdfReader(io.BytesIO(pdf_bytes))
+        pypdf_text = "\n".join(page.extract_text() or "" for page in reader.pages[:15])
         if len(reader.pages) > 10:
             writer = PdfWriter()
             for page in reader.pages[:10]:
@@ -75,12 +76,14 @@ def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
             filename=filename,
             mime_type="application/pdf",
             language="en-IN",
-            poll_interval=2.5,
+            poll_interval=2.0,
         )
     except Exception:
-        # 3. Fallback: Pure-Python PDF text stream extractor if PDF exceeds 20 pages without pypdf
-        import zlib
+        extracted_text = pypdf_text
 
+    if not extracted_text.strip():
+        # 3. Fallback: Pure-Python PDF text stream extractor
+        import zlib
         chunks = []
         for stream in re.findall(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, flags=re.S):
             try:
