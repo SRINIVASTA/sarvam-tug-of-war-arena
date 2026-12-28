@@ -2,6 +2,7 @@ import time
 import pandas as pd
 import streamlit as st
 from src.engine import MathEngine, MathProblem
+from src.multiplayer_rooms import create_room, generate_join_qr, get_room_store
 from src.sarvam_services import (
     INDIC_LANGUAGES,
     get_ai_solution,
@@ -10,6 +11,8 @@ from src.sarvam_services import (
 )
 from src.ui_components import inject_kiosk_css, render_arena_svg, render_footer, render_header
 from src.voice_control import inject_voice_control, sync_voice_params
+
+APP_URL = "https://streamlit.app"  # Replace with your deployed Streamlit Cloud URL
 
 st.set_page_config(
     page_title="Sarvam Tug-of-War Maths & Engineering Arena",
@@ -43,6 +46,29 @@ STREAMS = (
 
 WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
+SYNC_KEYS = (
+    "stream",
+    "lang_label",
+    "win_threshold",
+    "rope_pos",
+    "team_a_score",
+    "team_b_score",
+    "q_count_a",
+    "q_count_b",
+    "prob_a",
+    "prob_b",
+)
+
+
+def pull_room_into_session(room: dict) -> None:
+    for key in SYNC_KEYS:
+        st.session_state[key] = room[key]
+
+
+def push_session_to_room(room: dict) -> None:
+    for key in SYNC_KEYS:
+        room[key] = st.session_state[key]
+
 
 def generate_unique_problem(stream: str, seen_set: set, max_attempts: int = 200) -> MathProblem:
     """Generates a problem guaranteed not to repeat any question in seen_set."""
@@ -54,8 +80,6 @@ def generate_unique_problem(stream: str, seen_set: set, max_attempts: int = 200)
         prob = MathEngine.generate(stream)
     seen_set.add(prob.question)
     return prob
-
-
 def init_session() -> None:
     if "stream" not in st.session_state:
         st.session_state.stream = STREAMS[0]
@@ -112,6 +136,10 @@ def reset_match(new_stream: str) -> None:
     )
     st.session_state.start_a = time.time()
     st.session_state.start_b = time.time()
+
+    active_room = st.query_params.get("room", "").upper()
+    if active_room in get_room_store():
+        push_session_to_room(get_room_store()[active_room])
 
 
 def handle_answer(team: str, selected: str) -> None:
@@ -170,15 +198,30 @@ def handle_answer(team: str, selected: str) -> None:
             "Response_Time_Sec": elapsed,
         }
     )
+
+    active_room = st.query_params.get("room", "").upper()
+    if active_room in get_room_store():
+        push_session_to_room(get_room_store()[active_room])
+
+
 init_session()
 render_header()
 
+rooms = get_room_store()
+room_code = st.query_params.get("room", "").upper()
+is_remote_room = room_code in rooms
+
 arena_mode = st.radio(
     "🎮 Arena Mode",
-    ["⚡ Classic Mode (18 Tracks)", "🚀 AI Pro Mode (11 Sarvam Models)"],
+    [
+        "⚡ Classic Mode (18 Tracks)",
+        "🚀 AI Pro Mode (11 Sarvam Models)",
+        "📱 2-Phone QR Room (Remote Battle)",
+    ],
     horizontal=True,
     label_visibility="collapsed",
     key="arena_mode_selector",
+    index=2 if is_remote_room else 0,
 )
 
 if arena_mode == "🚀 AI Pro Mode (11 Sarvam Models)":
@@ -186,10 +229,52 @@ if arena_mode == "🚀 AI Pro Mode (11 Sarvam Models)":
     render_pro_mode()
     st.stop()
 
+my_team = None
+
+if arena_mode == "📱 2-Phone QR Room (Remote Battle)":
+    if not is_remote_room:
+        if st.button("🔗 Create QR Code Room (You = Team A)", type="primary"):
+            new_code = create_room(
+                st.session_state.stream,
+                st.session_state.lang_label,
+                st.session_state.win_threshold,
+                st.session_state.prob_a,
+                st.session_state.prob_b,
+            )
+            st.query_params["room"] = new_code
+            st.rerun()
+        st.stop()
+
+    room = rooms[room_code]
+    if "player_team" not in st.session_state:
+        if not room["team_a_claimed"]:
+            room["team_a_claimed"] = True
+            st.session_state["player_team"] = "A"
+        elif not room["team_b_claimed"]:
+            room["team_b_claimed"] = True
+            st.session_state["player_team"] = "B"
+        else:
+            st.session_state["player_team"] = "SPECTATOR"
+
+    my_team = st.session_state["player_team"]
+    pull_room_into_session(room)
+
+    if my_team == "A" and not room["team_b_claimed"]:
+        q1, q2 = st.columns([1, 3])
+        with q1:
+            st.image(generate_join_qr(APP_URL, room_code), width=160)
+        with q2:
+            st.info(
+                f"📱 **Room `{room_code}` Active** — You are **Team A**. Scan this QR code on Phone 2 to join **Team B**!"
+            )
+            st.code(f"{APP_URL}/?room={room_code}")
+    else:
+        st.success(f"🟢 **Room `{room_code}` Live** — You are playing as **Team {my_team}**")
 sync_voice_params(STREAMS, WIN_OPTIONS)
 inject_voice_control()
 
 lang_code, lang_name, speaker_id = INDIC_LANGUAGES[st.session_state.lang_label]
+
 # --- TOP CONTROL BAR (5 Columns) ---
 ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4, ctrl_col5 = st.columns((3.2, 2.2, 1.8, 1.3, 1.5))
 
@@ -205,6 +290,8 @@ with ctrl_col2:
         for lbl in INDIC_LANGUAGES:
             if st.button(lbl, key=f"btn_lang_{lbl}", use_container_width=True):
                 st.session_state.lang_label = lbl
+                if is_remote_room:
+                    push_session_to_room(rooms[room_code])
                 st.rerun()
 
 with ctrl_col3:
@@ -233,17 +320,8 @@ with ctrl_col5:
     else:
         st.button("📥 CSV (0)", disabled=True, use_container_width=True)
 
-# --- DYNAMIC 3D TUG-OF-WAR ARENA ---
-max_q = st.session_state.win_threshold
-render_arena_svg(
-    rope_pos=st.session_state.rope_pos,
-    win_threshold=max_q,
-    team_a_name=f"TEAM A ({st.session_state.team_a_score}/{max_q})",
-    team_b_name=f"TEAM B ({st.session_state.team_b_score}/{max_q})",
-)
 
-
-def render_bilingual_card(team_tag: str, q_num: int, prob: MathProblem) -> None:
+def render_bilingual_card(team_tag: str, q_num: int, prob: MathProblem, max_q: int) -> None:
     sub = translate_bilingual(prob.question, lang_code)
     sub_html = (
         f'<div style="font-size:0.78em;color:#7dd3fc;margin-top:5px;font-weight:600;">{sub}</div>'
@@ -271,96 +349,107 @@ def render_sarvam_tools(team_key: str, prob: MathProblem) -> None:
             st.info(get_ai_solution(prob.question, prob.answer, lang_name))
 
 
-# --- MATCH COMPLETION & VICTORY CHECK ---
-a_done = st.session_state.q_count_a >= max_q
-b_done = st.session_state.q_count_b >= max_q
-a_rem = max_q - st.session_state.q_count_a
-b_rem = max_q - st.session_state.q_count_b
-
-a_unbeatable = st.session_state.team_a_score > st.session_state.team_b_score + b_rem
-b_unbeatable = st.session_state.team_b_score > st.session_state.team_a_score + a_rem
-match_over = (a_done and b_done) or a_unbeatable or b_unbeatable
-
-if match_over:
-    if not st.session_state.celebrated:
-        st.balloons()
-        st.session_state.celebrated = True
-    if st.session_state.team_a_score > st.session_state.team_b_score:
-        st.success(
-            f"🏆 **TEAM A WINS ({st.session_state.team_a_score} vs {st.session_state.team_b_score})!** Click **Reset** to play again."
-        )
-    elif st.session_state.team_b_score > st.session_state.team_a_score:
-        st.success(
-            f"🏆 **TEAM B WINS ({st.session_state.team_b_score} vs {st.session_state.team_a_score})!** Click **Reset** to play again."
-        )
-    else:
-        st.info(
-            f"🤝 **MATCH TIED ({st.session_state.team_a_score} – {st.session_state.team_b_score})!** Click **Reset** to play again."
-        )
-
-else:
-    col_a, col_b = st.columns(2)
-
-    # TEAM A PANEL
-    with col_a:
-        if a_done:
+def render_team_panel(team: str, max_q: int) -> None:
+    if team == "A":
+        if st.session_state.q_count_a >= max_q:
             st.info(f"✅ **Team A finished all {max_q} questions!** Waiting for Team B...")
-        else:
-            pa = st.session_state.prob_a
-            q_num_a = st.session_state.q_count_a + 1
-            render_bilingual_card("🔵", q_num_a, pa)
-
-            a_r1c1, a_r1c2 = st.columns(2)
-            with a_r1c1:
-                if st.button(f"A) {pa.choices[0]}", key="a_opt_0", use_container_width=True):
-                    handle_answer("A", pa.choices[0])
-                    st.rerun()
-            with a_r1c2:
-                if st.button(f"B) {pa.choices[1]}", key="a_opt_1", use_container_width=True):
-                    handle_answer("A", pa.choices[1])
-                    st.rerun()
-
-            a_r2c1, a_r2c2 = st.columns(2)
-            with a_r2c1:
-                if st.button(f"C) {pa.choices[2]}", key="a_opt_2", use_container_width=True):
-                    handle_answer("A", pa.choices[2])
-                    st.rerun()
-            with a_r2c2:
-                if st.button(f"D) {pa.choices[3]}", key="a_opt_3", use_container_width=True):
-                    handle_answer("A", pa.choices[3])
-                    st.rerun()
-
-            render_sarvam_tools("A", pa)
-
-    # TEAM B PANEL
-    with col_b:
-        if b_done:
+            return
+        prob = st.session_state.prob_a
+        q_num = st.session_state.q_count_a + 1
+        tag = "🔵"
+    else:
+        if st.session_state.q_count_b >= max_q:
             st.info(f"✅ **Team B finished all {max_q} questions!** Waiting for Team A...")
+            return
+        prob = st.session_state.prob_b
+        q_num = st.session_state.q_count_b + 1
+        tag = "🟡"
+
+    render_bilingual_card(tag, q_num, prob, max_q)
+
+    r1c1, r1c2 = st.columns(2)
+    with r1c1:
+        if st.button(f"A) {prob.choices[0]}", key=f"{team.lower()}_opt_0", use_container_width=True):
+            handle_answer(team, prob.choices[0])
+            st.rerun()
+    with r1c2:
+        if st.button(f"B) {prob.choices[1]}", key=f"{team.lower()}_opt_1", use_container_width=True):
+            handle_answer(team, prob.choices[1])
+            st.rerun()
+
+    r2c1, r2c2 = st.columns(2)
+    with r2c1:
+        if st.button(f"C) {prob.choices[2]}", key=f"{team.lower()}_opt_2", use_container_width=True):
+            handle_answer(team, prob.choices[2])
+            st.rerun()
+    with r2c2:
+        if st.button(f"D) {prob.choices[3]}", key=f"{team.lower()}_opt_3", use_container_width=True):
+            handle_answer(team, prob.choices[3])
+            st.rerun()
+
+    render_sarvam_tools(team, prob)
+
+
+def render_battle_stage() -> None:
+    if is_remote_room:
+        pull_room_into_session(rooms[room_code])
+
+    max_q = st.session_state.win_threshold
+    render_arena_svg(
+        rope_pos=st.session_state.rope_pos,
+        win_threshold=max_q,
+        team_a_name=f"TEAM A ({st.session_state.team_a_score}/{max_q})",
+        team_b_name=f"TEAM B ({st.session_state.team_b_score}/{max_q})",
+    )
+
+    a_done = st.session_state.q_count_a >= max_q
+    b_done = st.session_state.q_count_b >= max_q
+    a_rem = max_q - st.session_state.q_count_a
+    b_rem = max_q - st.session_state.q_count_b
+
+    a_unbeatable = st.session_state.team_a_score > st.session_state.team_b_score + b_rem
+    b_unbeatable = st.session_state.team_b_score > st.session_state.team_a_score + a_rem
+    match_over = (a_done and b_done) or a_unbeatable or b_unbeatable
+
+    if match_over:
+        if not st.session_state.celebrated:
+            st.balloons()
+            st.session_state.celebrated = True
+        if st.session_state.team_a_score > st.session_state.team_b_score:
+            st.success(
+                f"🏆 **TEAM A WINS ({st.session_state.team_a_score} vs {st.session_state.team_b_score})!** Click **Reset** to play again."
+            )
+        elif st.session_state.team_b_score > st.session_state.team_a_score:
+            st.success(
+                f"🏆 **TEAM B WINS ({st.session_state.team_b_score} vs {st.session_state.team_a_score})!** Click **Reset** to play again."
+            )
         else:
-            pb = st.session_state.prob_b
-            q_num_b = st.session_state.q_count_b + 1
-            render_bilingual_card("🟡", q_num_b, pb)
+            st.info(
+                f"🤝 **MATCH TIED ({st.session_state.team_a_score} – {st.session_state.team_b_score})!** Click **Reset** to play again."
+            )
+        return
 
-            b_r1c1, b_r1c2 = st.columns(2)
-            with b_r1c1:
-                if st.button(f"A) {pb.choices[0]}", key="b_opt_0", use_container_width=True):
-                    handle_answer("B", pb.choices[0])
-                    st.rerun()
-            with b_r1c2:
-                if st.button(f"B) {pb.choices[1]}", key="b_opt_1", use_container_width=True):
-                    handle_answer("B", pb.choices[1])
-                    st.rerun()
+    if my_team == "A":
+        render_team_panel("A", max_q)
+    elif my_team == "B":
+        render_team_panel("B", max_q)
+    elif my_team == "SPECTATOR":
+        st.info("👀 **Spectator Mode** — Watching live match between Team A and Team B.")
+    else:
+        col_a, col_b = st.columns(2)
+        with col_a:
+            render_team_panel("A", max_q)
+        with col_b:
+            render_team_panel("B", max_q)
 
-            b_r2c1, b_r2c2 = st.columns(2)
-            with b_r2c1:
-                if st.button(f"C) {pb.choices[2]}", key="b_opt_2", use_container_width=True):
-                    handle_answer("B", pb.choices[2])
-                    st.rerun()
-            with b_r2c2:
-                if st.button(f"D) {pb.choices[3]}", key="b_opt_3", use_container_width=True):
-                    handle_answer("B", pb.choices[3])
-                    st.rerun()
 
-            render_sarvam_tools("B", pb)
+if is_remote_room:
+    @st.fragment(run_every=1.5)
+    def live_remote_arena() -> None:
+        render_battle_stage()
+
+    live_remote_arena()
+else:
+    render_battle_stage()
 
 render_footer()
