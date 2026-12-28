@@ -9,6 +9,13 @@ import zipfile
 import streamlit as st
 from sarvamai import SarvamAI
 
+CHAT_MODEL = "sarvam-m"
+
+VALID_BULBUL_V2_SPEAKERS = {
+    "anushka", "manisha", "vidya", "arya", "abhilash", "karun", "hitesh"
+}
+
+
 def get_client() -> SarvamAI:
     try:
         from dotenv import load_dotenv
@@ -18,7 +25,8 @@ def get_client() -> SarvamAI:
     api_key = os.getenv("SARVAM_API_KEY") or st.secrets.get("SARVAM_API_KEY", "")
     if not api_key:
         st.error("⚠️ SARVAM_API_KEY is missing! Add it to .env or .streamlit/secrets.toml.")
-    return SarvamAI(api_subscription_key=api_key)
+    return SarvamAI(api_subscription_key=str(api_key).strip())
+
 
 def _doc_ai_parse_to_markdown(
     client: SarvamAI,
@@ -49,6 +57,7 @@ def _doc_ai_parse_to_markdown(
     with urllib.request.urlopen(dl.url) as resp, zipfile.ZipFile(io.BytesIO(resp.read())) as zf:
         md_files = sorted(name for name in zf.namelist() if name.endswith(".md"))
         return "\n\n".join(zf.read(name).decode("utf-8") for name in md_files)
+
 
 def _parse_structured_exam_text(raw_text: str) -> list[dict]:
     """Dynamically extracts numbered MCQs and detects whatever PART/SECTION headings exist in any PDF."""
@@ -128,9 +137,10 @@ def _parse_structured_exam_text(raw_text: str) -> list[dict]:
 
     return parsed_questions
 
+
 @st.cache_data(show_spinner=False)
 def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[dict]:
-    """Reads all pages dynamically, parses structured MCQs instantly, or falls back to Sarvam Vision + 105B."""
+    """Reads all pages dynamically, parses structured MCQs instantly, or falls back to Sarvam Document AI + Sarvam-M."""
     client = get_client()
     extracted_text = ""
 
@@ -142,13 +152,13 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
     except Exception:
         pass
 
-    # 2. Fast dynamic parser for structured MCQ banks (e.g., NCC/NSS, JEE, GATE, Banking)
+    # 2. Fast dynamic parser for structured MCQ banks
     if extracted_text:
         structured_qs = _parse_structured_exam_text(extracted_text)
         if len(structured_qs) >= 3:
             return structured_qs
 
-    # 3. Scanned/Image PDF path -> Sarvam Document AI (Vision 2.1)
+    # 3. Scanned/Image PDF path -> Sarvam Document AI
     if len(extracted_text) < 100:
         trimmed_bytes = pdf_bytes
         try:
@@ -189,7 +199,7 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
     if not extracted_text.strip():
         raise ValueError("Could not extract readable text from this PDF. Try a clearer or text-based PDF.")
 
-    # 4. Sarvam-105B fallback for unstructured PDFs
+    # 4. Sarvam-M fallback for unstructured PDFs
     prompt = (
         "Extract up to 30 multiple-choice questions from the text below. Skip titles and instructions. "
         "Return ONLY a valid JSON list of objects with exact keys:\n"
@@ -200,7 +210,7 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
         f"{extracted_text[:6500]}"
     )
     chat_res = client.chat.completions(
-        model="sarvam-105b-conversations",
+        model=CHAT_MODEL,
         messages=[
             {"role": "system", "content": "Output ONLY a raw JSON array. No markdown fences, no commentary."},
             {"role": "user", "content": prompt},
@@ -226,6 +236,7 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
 
     raise ValueError("Could not detect numbered questions in this PDF. Please try another exam PDF.")
 
+
 def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
     """Cached entry point for dynamic PDF MCQ extraction."""
     pdf_hash = hashlib.md5(pdf_bytes).hexdigest()
@@ -237,10 +248,10 @@ def transcribe_team_voice(
     mode: str = "transcribe",
     keyterms: list[str] | None = None,
 ) -> str:
-    """Transcribes spoken audio using Sarvam Saaras with automatic v3/v4 fallback and visible diagnostics."""
+    """Transcribes spoken audio using Sarvam Saaras with verified v3/v2 fallback."""
     client = get_client()
     last_err = None
-    for candidate_model in dict.fromkeys((model, "saaras:v3", "saaras:v4")):
+    for candidate_model in dict.fromkeys((model, "saaras:v3", "saaras:v2")):
         try:
             kwargs = {
                 "file": ("recording.wav", io.BytesIO(audio_bytes), "audio/wav"),
@@ -263,24 +274,30 @@ def transcribe_team_voice(
         st.warning("🎙️ Saaras heard silence—try speaking closer to the mic for 2–3 seconds.")
     return ""
 
+
 def transcribe_dictate_structured(
     audio_bytes: bytes,
     lang_code: str = "hi-IN",
     output_rules: str = "",
 ) -> dict:
-    """Uses Sarvam Dictate for long-form answers and optional JSON/rule extraction."""
+    """Uses Sarvam Dictate (or Saaras fallback) for long-form spoken answers."""
     client = get_client()
-    kwargs = {
-        "file": ("dictation.wav", io.BytesIO(audio_bytes), "audio/wav"),
-        "language_code": lang_code,
-    }
-    if output_rules:
-        kwargs["output_rules"] = output_rules
-    response = client.dictate.transcribe(**kwargs)
-    return {
-        "transcript": getattr(response, "transcript", ""),
-        "output_text": getattr(getattr(response, "output", None), "text", ""),
-    }
+    try:
+        kwargs = {
+            "file": ("dictation.wav", io.BytesIO(audio_bytes), "audio/wav"),
+            "language_code": lang_code,
+        }
+        if output_rules:
+            kwargs["output_rules"] = output_rules
+        response = client.dictate.transcribe(**kwargs)
+        return {
+            "transcript": getattr(response, "transcript", ""),
+            "output_text": getattr(getattr(response, "output", None), "text", ""),
+        }
+    except Exception:
+        txt = transcribe_team_voice(audio_bytes, lang_code=lang_code, model="saaras:v3")
+        return {"transcript": txt, "output_text": txt}
+
 
 def verify_spoken_answer(
     question: str,
@@ -288,11 +305,10 @@ def verify_spoken_answer(
     spoken_text: str,
     threshold: float = 0.70,
 ) -> tuple[bool, float]:
-    """Verifies spoken answer using Sarvam Prism (~44ms) with automatic Sarvam-105B fallback."""
+    """Verifies spoken answer using Sarvam Prism (~44ms) with Sarvam-M fallback."""
     if not spoken_text or not spoken_text.strip():
         return False, 0.0
 
-    # 1. Instant local match for clear option letters or exact answer text (0ms)
     spoken_low = spoken_text.strip().lower()
     exp_low = expected_answer.strip().lower()
     exp_body = re.sub(r"^[a-d]\)\s*", "", exp_low).strip()
@@ -305,7 +321,7 @@ def verify_spoken_answer(
 
     client = get_client()
 
-    # 2. Primary: Sarvam Prism (~44ms)
+    # Primary: Sarvam Prism (~44ms)
     try:
         response = client.decisions.create(
             model="sarvam-prism",
@@ -326,10 +342,10 @@ def verify_spoken_answer(
     except Exception:
         pass
 
-    # 3. Fallback: Sarvam-105B semantic grading
+    # Fallback: Sarvam-M semantic grading
     try:
         res = client.chat.completions(
-            model="sarvam-105b-conversations",
+            model=CHAT_MODEL,
             messages=[
                 {"role": "system", "content": "Reply ONLY with YES or NO."},
                 {
@@ -350,25 +366,28 @@ def verify_spoken_answer(
         st.error(f"Grading Error: {e}")
         return False, 0.0
 
+
 def generate_conversational_tutor_reply(
     messages: list[dict],
-    model: str = "sarvam-105b-conversations",
+    model: str = CHAT_MODEL,
 ) -> str:
     """Fast conversational AI Tutor turns after or between rounds."""
     client = get_client()
-    res = client.chat.completions(model=model, messages=messages, max_tokens=600)
+    api_model = CHAT_MODEL if "105b" in model else model
+    res = client.chat.completions(model=api_model, messages=messages, max_tokens=600)
     msg = res.choices[0].message
     return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
+
 
 @st.cache_data(show_spinner=False)
 def translate_with_model(
     text: str,
     target_language_code: str = "hi-IN",
     source_language_code: str = "en-IN",
-    model: str = "sarvam-translate:v1",
+    model: str = "mayura:v1",
     speaker_gender: str = "Female",
 ) -> str:
-    """Supports formal Sarvam Translate (:v1) or colloquial Mayura (:v1) routing."""
+    """Supports formal Sarvam Translate (:v1) with automatic Mayura (:v1) fallback."""
     if not text or not text.strip():
         return ""
 
@@ -376,45 +395,51 @@ def translate_with_model(
         "sarvam-translate": "sarvam-translate:v1",
         "mayura": "mayura:v1",
     }
-    api_model = model_map.get(model, model)
-    max_len = 950 if "mayura" in api_model else 1900
-
+    primary = model_map.get(model, model)
     client = get_client()
-    try:
-        res = client.text.translate(
-            input=text[:max_len],
-            source_language_code=source_language_code,
-            target_language_code=target_language_code,
-            speaker_gender=speaker_gender,
-            model=api_model,
-        )
-        return res.translated_text
-    except Exception:
-        return text
+
+    for candidate in dict.fromkeys((primary, "mayura:v1", "sarvam-translate:v1")):
+        max_len = 950 if "mayura" in candidate else 1900
+        try:
+            res = client.text.translate(
+                input=text[:max_len],
+                source_language_code=source_language_code,
+                target_language_code=target_language_code,
+                speaker_gender=speaker_gender,
+                model=candidate,
+            )
+            if getattr(res, "translated_text", ""):
+                return res.translated_text
+        except Exception:
+            continue
+    return text
+
 
 def synthesize_speech_with_fallback(
     text: str,
     language_code: str = "hi-IN",
-    speaker: str = "payal_en_edtech",
-    preferred_model: str = "bulbul:v4-flash",
+    speaker: str = "anushka",
+    preferred_model: str = "bulbul:v2",
     fallback_model: str = "bulbul:v3",
 ):
-    """Synthesizes TTS with Bulbul v4 Flash and falls back to Bulbul v3 if needed."""
+    """Synthesizes TTS with verified Bulbul speaker names so audio plays reliably."""
     client = get_client()
+    safe_speaker = speaker if speaker in VALID_BULBUL_V2_SPEAKERS else "anushka"
     try:
         return client.text_to_speech.convert(
-            text=text[:500],
+            text=text[:480],
             language_code=language_code,
-            model=preferred_model,
-            speaker=speaker,
+            model="bulbul:v2",
+            speaker=safe_speaker,
         )
     except Exception:
         return client.text_to_speech.convert(
-            text=text[:500],
+            text=text[:480],
             language_code=language_code,
-            model=fallback_model,
-            speaker=speaker,
+            model="bulbul:v3",
+            speaker="priya",
         )
+
 
 def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem.png") -> str:
     """Lightweight OCR/vision helper for camera snaps via Sarvam Document AI."""
@@ -430,6 +455,7 @@ def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem
         poll_interval=1.5,
     )
 
+
 def submit_document_translation_job(pdf_bytes: bytes, filename: str, target_languages: list[str]):
     """Starts an async layout-preserving PDF translation job (beta)."""
     client = get_client()
@@ -441,6 +467,7 @@ def submit_document_translation_job(pdf_bytes: bytes, filename: str, target_lang
         target_languages=target_languages[:12],
     )
 
+
 def clone_teacher_voice(reference_audio_bytes: bytes, voice_name: str = "arena_host"):
     """Creates a saved voice ID from a short sample clip for instant voice cloning (beta)."""
     client = get_client()
@@ -448,6 +475,7 @@ def clone_teacher_voice(reference_audio_bytes: bytes, voice_name: str = "arena_h
     if voices_api is None:
         raise AttributeError("Voice cloning client method is not exposed in this sarvamai SDK version.")
     return voices_api.create(name=voice_name, file=("sample.wav", reference_audio_bytes, "audio/wav"))
+
 
 def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
     """Submits audio/video for beta dubbing/localization."""
@@ -457,8 +485,9 @@ def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
         raise AttributeError("Dubbing client method is not exposed in this sarvamai SDK version.")
     return dubbing_api.create(file=(filename, media_bytes), target_language=target_language)
 
+
 def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> dict:
-    """Transcribes via Saaras and routes common commands in 0ms locally (105B fallback for complex phrases)."""
+    """Transcribes via Saaras and routes common commands in 0ms locally (Sarvam-M fallback)."""
     transcript = transcribe_team_voice(audio_bytes, lang_code=lang_code, model="saaras:v3")
     clean = transcript.strip()
     if not clean:
@@ -509,7 +538,7 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
         f"Spoken command: {clean}"
     )
     res = client.chat.completions(
-        model="sarvam-105b-conversations",
+        model=CHAT_MODEL,
         messages=[
             {"role": "system", "content": "Output ONLY valid JSON with keys 'action' and 'value'."},
             {"role": "user", "content": prompt},
