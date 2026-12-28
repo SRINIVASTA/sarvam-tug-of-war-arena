@@ -9,11 +9,9 @@ import zipfile
 import streamlit as st
 from sarvamai import SarvamAI
 
-
 def get_client() -> SarvamAI:
     api_key = os.getenv("SARVAM_API_KEY") or st.secrets.get("SARVAM_API_KEY")
     return SarvamAI(api_subscription_key=api_key)
-
 
 def _doc_ai_parse_to_markdown(
     client: SarvamAI,
@@ -45,22 +43,105 @@ def _doc_ai_parse_to_markdown(
         md_files = sorted(name for name in zf.namelist() if name.endswith(".md"))
         return "\n\n".join(zf.read(name).decode("utf-8") for name in md_files)
 
+def _parse_structured_exam_text(raw_text: str) -> list[dict]:
+    """Dynamically extracts numbered MCQs and detects whatever PART/SECTION headings exist in any PDF."""
+    current_section = "General"
+    cleaned_entries = []
+
+    heading_re = re.compile(
+        r"^(?:PART|SECTION|UNIT|MODULE|CHAPTER)\s+[A-Z0-9IVX]+(?:\s*[:–-]\s*.+)?$",
+        re.I,
+    )
+
+    for raw_ln in raw_text.splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        if re.match(r"^Page\s+\d+$", ln, re.I) or re.match(r"^Questions\s+\d+\s*[–-]\s*\d+$", ln, re.I):
+            continue
+        if heading_re.match(ln):
+            current_section = ln
+            continue
+        cleaned_entries.append((current_section, ln))
+
+    if not cleaned_entries:
+        return []
+
+    tagged_lines = [f"@@SEC:{sec}@@{txt}" for sec, txt in cleaned_entries]
+    joined = "\n".join(tagged_lines)
+
+    blocks = re.split(r"\n(?=(?:@@SEC:[^@]+@@)?(?:Q\.?\s*)?\(?\d{1,3}[\.\)]\s+)", joined)
+    parsed_questions = []
+
+    for blk in blocks:
+        sec_matches = re.findall(r"@@SEC:([^@]+)@@", blk)
+        sec_label = sec_matches[0].strip() if sec_matches else "General"
+        clean_blk = re.sub(r"@@SEC:[^@]+@@", "", blk).strip()
+
+        m_q = re.match(r"^(?:Q\.?\s*)?\(?(\d{1,3})[\.\)]\s+(.*)", clean_blk, flags=re.S)
+        if not m_q:
+            continue
+        q_num = int(m_q.group(1))
+        body = m_q.group(2).strip()
+
+        ans_match = re.search(r"\n(?:Correct\s+)?Ans(?:wer)?\s*[:\-]\s*(.+)$", body, flags=re.I | re.S)
+        ans_text = ans_match.group(1).strip().replace("\n", " ") if ans_match else ""
+        body_no_ans = body[: ans_match.start()].strip() if ans_match else body
+
+        opt_parts = re.split(r"\n(?=\(?[A-Da-d][\.\)]\s+)", body_no_ans)
+        q_stem = opt_parts[0].replace("\n", " ").strip()
+        options = [p.replace("\n", " ").strip() for p in opt_parts[1:5]]
+
+        if len(options) >= 2:
+            final_ans = ans_text
+            for opt in options:
+                opt_clean = opt.lower()
+                ans_clean = ans_text.lower()
+                if ans_clean and (
+                    ans_clean == opt_clean
+                    or opt_clean.startswith(ans_clean[:2])
+                    or ans_clean in opt_clean
+                ):
+                    final_ans = opt
+                    break
+            if not final_ans:
+                final_ans = options[0]
+
+            prefix = f"[{sec_label} • Q{q_num}] " if sec_label != "General" else f"[Q{q_num}] "
+            parsed_questions.append(
+                {
+                    "q_num": q_num,
+                    "section": sec_label,
+                    "question": f"{prefix}{q_stem}",
+                    "options": options,
+                    "answer": final_ans,
+                    "hint": f"Section: {sec_label} (Question #{q_num}). Eliminate unlikely options carefully.",
+                }
+            )
+
+    return parsed_questions
 
 @st.cache_data(show_spinner=False)
 def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[dict]:
-    """Fast-path local text check + Sarvam Document AI (Vision 2.1) + 105B JSON structuring."""
+    """Reads all pages dynamically, parses structured MCQs instantly, or falls back to Sarvam Vision + 105B."""
     client = get_client()
     extracted_text = ""
 
-    # 1. Instant local text extraction (< 0.1s) for digital exam PDFs
+    # 1. Read ALL pages for digital exam PDFs
     try:
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(pdf_bytes))
-        extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages[:15]).strip()
+        extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()
     except Exception:
         pass
 
-    # 2. If scanned/image PDF (no embedded text), run Sarvam Document AI (Vision 2.1)
+    # 2. Fast dynamic parser for structured MCQ banks (e.g., NCC/NSS, JEE, GATE, Banking)
+    if extracted_text:
+        structured_qs = _parse_structured_exam_text(extracted_text)
+        if len(structured_qs) >= 3:
+            return structured_qs
+
+    # 3. Scanned/Image PDF path -> Sarvam Document AI (Vision 2.1)
     if len(extracted_text) < 100:
         trimmed_bytes = pdf_bytes
         try:
@@ -101,15 +182,15 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
     if not extracted_text.strip():
         raise ValueError("Could not extract readable text from this PDF. Try a clearer or text-based PDF.")
 
-    # 3. Structure into MCQ cards via Sarvam-105B Conversations
+    # 4. Sarvam-105B fallback for unstructured PDFs
     prompt = (
-        "Extract up to 15 multiple-choice questions from the text below. Skip all titles, headings, and instructions. "
-        "Return ONLY a valid JSON list of objects with these exact keys:\n"
-        "- 'question': the question stem only\n"
-        "- 'options': list of 4 option strings like ['A) ...', 'B) ...', 'C) ...', 'D) ...'] (or [] if open-ended)\n"
-        "- 'answer': the exact correct option text (e.g. 'B) 1948')\n"
+        "Extract up to 30 multiple-choice questions from the text below. Skip titles and instructions. "
+        "Return ONLY a valid JSON list of objects with exact keys:\n"
+        "- 'question': the question stem\n"
+        "- 'options': list of 4 option strings like ['A) ...', 'B) ...', 'C) ...', 'D) ...']\n"
+        "- 'answer': the exact matching option string from 'options'\n"
         "- 'hint': a short 1-sentence clue\n\n"
-        f"{extracted_text[:5500]}"
+        f"{extracted_text[:6500]}"
     )
     chat_res = client.chat.completions(
         model="sarvam-105b-conversations",
@@ -118,7 +199,7 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
             {"role": "user", "content": prompt},
         ],
         temperature=0.1,
-        max_tokens=2200,
+        max_tokens=3000,
     )
     msg = chat_res.choices[0].message
     raw = (getattr(msg, "content", None) or "").strip()
@@ -129,40 +210,17 @@ def _cached_pdf_extract(pdf_hash: str, pdf_bytes: bytes, filename: str) -> list[
         try:
             parsed = json.loads(raw[start:end])
             if isinstance(parsed, list) and parsed:
+                for idx_q, item in enumerate(parsed, 1):
+                    item.setdefault("q_num", idx_q)
+                    item.setdefault("section", "General")
                 return parsed
         except json.JSONDecodeError:
             pass
 
-    # 4. Smart MCQ Regex Fallback
-    clean_lines = [ln.strip() for ln in extracted_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
-    joined = "\n".join(clean_lines)
-    blocks = re.split(r"\n(?=(?:Q\.?\s*)?\d+[\.\)]\s)", joined)
-    fallback_qs = []
-    for blk in blocks:
-        if not re.match(r"^(?:Q\.?\s*)?\d+[\.\)]\s", blk.strip()):
-            continue
-        opt_splits = re.split(r"\s+(?=[A-Da-d][\.\)]\s)", blk.strip())
-        q_stem = opt_splits[0]
-        opts = opt_splits[1:5] if len(opt_splits) > 1 else []
-        fallback_qs.append(
-            {
-                "question": q_stem[:300],
-                "options": opts,
-                "answer": opts[0] if opts else "Verify with AI Tutor",
-                "hint": "Eliminate incorrect options carefully.",
-            }
-        )
-        if len(fallback_qs) >= 15:
-            break
-
-    if fallback_qs:
-        return fallback_qs
-
     raise ValueError("Could not detect numbered questions in this PDF. Please try another exam PDF.")
 
-
 def parse_pdf_to_questions(pdf_bytes: bytes, filename: str) -> list[dict]:
-    """Cached entry point for PDF MCQ extraction."""
+    """Cached entry point for dynamic PDF MCQ extraction."""
     pdf_hash = hashlib.md5(pdf_bytes).hexdigest()
     return _cached_pdf_extract(pdf_hash, pdf_bytes, filename)
 def transcribe_team_voice(
@@ -172,19 +230,25 @@ def transcribe_team_voice(
     mode: str = "transcribe",
     keyterms: list[str] | None = None,
 ) -> str:
-    """Transcribes spoken student answers using Saaras (v4 default, v3 fallback)."""
+    """Transcribes spoken student answers using Sarvam Saaras (v4 with automatic v3 fallback)."""
     client = get_client()
-    kwargs = {
-        "file": ("answer.wav", audio_bytes, "audio/wav"),
-        "model": model,
-        "language_code": lang_code,
-        "mode": mode,
-    }
-    if keyterms:
-        kwargs["keyterms"] = keyterms[:50]
-    response = client.speech_to_text.transcribe(**kwargs)
-    return response.transcript
-
+    for candidate_model in dict.fromkeys((model, "saaras:v3")):
+        try:
+            kwargs = {
+                "file": ("answer.wav", audio_bytes, "audio/wav"),
+                "model": candidate_model,
+                "language_code": lang_code,
+                "mode": mode,
+            }
+            if keyterms:
+                kwargs["keyterms"] = keyterms[:50]
+            response = client.speech_to_text.transcribe(**kwargs)
+            return getattr(response, "transcript", "") or ""
+        except Exception as e:
+            if candidate_model == "saaras:v3":
+                st.error(f"Sarvam Saaras STT Error: {e}")
+                return ""
+    return ""
 
 def transcribe_dictate_structured(
     audio_bytes: bytes,
@@ -204,7 +268,6 @@ def transcribe_dictate_structured(
         "transcript": getattr(response, "transcript", ""),
         "output_text": getattr(getattr(response, "output", None), "text", ""),
     }
-
 
 def verify_spoken_answer(
     question: str,
@@ -231,7 +294,6 @@ def verify_spoken_answer(
     prob_yes = float(response.answers["is_match"].noul)
     return (prob_yes >= threshold), prob_yes
 
-
 def generate_conversational_tutor_reply(
     messages: list[dict],
     model: str = "sarvam-105b-conversations",
@@ -241,7 +303,6 @@ def generate_conversational_tutor_reply(
     res = client.chat.completions(model=model, messages=messages, max_tokens=600)
     msg = res.choices[0].message
     return getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "Let's break this step by step!"
-
 
 @st.cache_data(show_spinner=False)
 def translate_with_model(
@@ -275,7 +336,6 @@ def translate_with_model(
     except Exception:
         return text
 
-
 def synthesize_speech_with_fallback(
     text: str,
     language_code: str = "hi-IN",
@@ -300,7 +360,6 @@ def synthesize_speech_with_fallback(
             speaker=speaker,
         )
 
-
 def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem.png") -> str:
     """Lightweight OCR/vision helper for camera snaps via Sarvam Document AI."""
     client = get_client()
@@ -315,7 +374,6 @@ def parse_cropped_problem_vision_3b(image_bytes: bytes, filename: str = "problem
         poll_interval=1.5,
     )
 
-
 def submit_document_translation_job(pdf_bytes: bytes, filename: str, target_languages: list[str]):
     """Starts an async layout-preserving PDF translation job (beta)."""
     client = get_client()
@@ -327,7 +385,6 @@ def submit_document_translation_job(pdf_bytes: bytes, filename: str, target_lang
         target_languages=target_languages[:12],
     )
 
-
 def clone_teacher_voice(reference_audio_bytes: bytes, voice_name: str = "arena_host"):
     """Creates a saved voice ID from a short sample clip for instant voice cloning (beta)."""
     client = get_client()
@@ -336,7 +393,6 @@ def clone_teacher_voice(reference_audio_bytes: bytes, voice_name: str = "arena_h
         raise AttributeError("Voice cloning client method is not exposed in this sarvamai SDK version.")
     return voices_api.create(name=voice_name, file=("sample.wav", reference_audio_bytes, "audio/wav"))
 
-
 def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
     """Submits audio/video for beta dubbing/localization."""
     client = get_client()
@@ -344,7 +400,6 @@ def dub_clip_beta(media_bytes: bytes, filename: str, target_language: str):
     if dubbing_api is None:
         raise AttributeError("Dubbing client method is not exposed in this sarvamai SDK version.")
     return dubbing_api.create(file=(filename, media_bytes), target_language=target_language)
-
 
 def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> dict:
     """Transcribes via Saaras and routes common commands in 0ms locally (105B fallback for complex phrases)."""
@@ -355,7 +410,6 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
 
     low = clean.lower()
 
-    # Fast 0ms local routing for common commands (avoids 3-5s LLM latency)
     if any(w in low for w in ("upload", "file", "pdf", "image", "అప్‌లోడ్", "अपलोड")):
         return {"action": "open_upload", "value": "", "transcript": clean}
     if any(w in low for w in ("reset", "restart", "రీసెట్", "रीसेट")):
@@ -391,7 +445,6 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
         if f"{q_num} question" in low or f"set {q_num}" in low:
             return {"action": "set_questions", "value": q_num, "transcript": clean}
 
-    # Complex / Team Answer fallback via Sarvam-105B
     client = get_client()
     prompt = (
         "Map the spoken arena command to ONE JSON object with keys 'action' and 'value'.\n"
