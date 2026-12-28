@@ -493,15 +493,15 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
 
     low = clean.lower()
 
-    if any(w in low for w in ("upload", "file", "pdf", "image", "అప్‌లోడ్", "अपलोड")):
+    if any(w in low for w in ("upload", "file", "pdf", "image", "అప్‌లోడ్", "అప్లోడ్", "పిడిఎఫ్", "ఫైల్", "अपलोड", "पीडीएफ")):
         return {"action": "open_upload", "value": "", "transcript": clean}
-    if any(w in low for w in ("reset", "restart", "రీసెట్", "रीसेट")):
+    if any(w in low for w in ("reset", "restart", "రీసెట్", "రీస్టార్ట్", "रीसेट")):
         return {"action": "reset_match", "value": "", "transcript": clean}
-    if any(w in low for w in ("csv", "download", "report", "డౌన్‌లోడ్", "डाउनलोड")):
+    if any(w in low for w in ("csv", "download", "report", "సిఎస్వి", "డౌన్‌లోడ్", "డౌన్లోడ్", "डाउनलोड")):
         return {"action": "download_csv", "value": "", "transcript": clean}
-    if any(w in low for w in ("read", "aloud", "speak", "చదువు", "पढ़ो")):
+    if any(w in low for w in ("read", "aloud", "speak", "రీడ్", "చదువు", "पढ़ो")):
         return {"action": "read_aloud", "value": "", "transcript": clean}
-    if any(w in low for w in ("next", "skip", "తర్వాత", "अगला")):
+    if any(w in low for w in ("next", "skip", "నెక్స్ట్", "తర్వాత", "अगला")):
         return {"action": "next_question", "value": "", "transcript": clean}
 
     lang_map = {
