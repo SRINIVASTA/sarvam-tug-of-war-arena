@@ -35,6 +35,7 @@ WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
 def _init_pro_state() -> None:
     defaults = {
+        "pro_all_questions": [],
         "pro_questions": [],
         "pro_q_idx": 0,
         "pro_lang_label": "English + Telugu (తెలుగు)",
@@ -188,11 +189,8 @@ def render_pro_mode() -> None:
 
     with top_c1:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-        up_btn_label = (
-            f"📂 Files ({len(st.session_state.pro_questions)} Qs)"
-            if st.session_state.pro_questions
-            else "📂 Upload PDF / Img"
-        )
+        total_loaded = len(st.session_state.pro_all_questions or st.session_state.pro_questions)
+        up_btn_label = f"📂 Files ({total_loaded} Qs)" if total_loaded else "📂 Upload PDF / Img"
         if st.button(up_btn_label, key="pro_toggle_up", use_container_width=True):
             st.session_state.pro_show_uploader = not st.session_state.pro_show_uploader
             st.rerun()
@@ -236,7 +234,7 @@ def render_pro_mode() -> None:
     selected_lang_label = st.session_state.pro_lang_label
     lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
 
-    # --- PYTHON SARVAM VOICE COMMANDER (SAARAS + 105B: UPLOAD TO CSV) ---
+    # --- PYTHON SARVAM VOICE COMMANDER (SAARAS + 105B) ---
     vc_col1, vc_col2 = st.columns([3.2, 1])
     with vc_col1:
         cmd_audio = st.audio_input(
@@ -284,8 +282,7 @@ def render_pro_mode() -> None:
                 st.rerun()
             else:
                 st.warning(f"Heard '{heard}', but didn't match an arena command. Try 'Open upload', 'Switch to Telugu', or 'Next question'.")
-
-    # --- SIDEBAR: 7 ENGINE SETTINGS & OPTIONAL TOOLS ---
+ # --- SIDEBAR: 7 ENGINE SETTINGS & OPTIONAL TOOLS ---
     with st.sidebar:
         with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=True):
             stt_model = st.radio("1. STT Engine (Saaras)", ["saaras:v4", "saaras:v3"], index=0, key="pro_stt_radio")
@@ -329,26 +326,35 @@ def render_pro_mode() -> None:
                 except Exception as e:
                     st.warning(f"Document translation unavailable: {e}")
 
-    # --- STABLE EXAM & IMAGE UPLOADERS ---
+    # --- STEP 1: DYNAMIC EXAM PDF & IMAGE UPLOADERS ---
     if st.session_state.pro_show_uploader or not st.session_state.pro_questions:
         with st.container(border=True):
-            col_up1, col_up2 = st.columns(2)
+            st.markdown("#### 📂 Step 1: Upload Exam PDF (NCC / NSS / STEM) or Problem Image")
+            col_up1, col_up2 = st.columns([1.4, 1])
+
             with col_up1:
                 pdf_file = st.file_uploader(
-                    "📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)",
+                    "📄 Select Exam PDF from Downloads (Sarvam Vision 2.1 + 105B)",
                     type=["pdf"],
                     key="pro_pdf_up",
                 )
                 if pdf_file is not None:
                     pdf_bytes = pdf_file.getvalue()
-                    if st.button("⚡ Generate Battle from PDF", key="pro_gen_pdf_btn", use_container_width=True):
-                        with st.spinner("Extracting questions with Sarvam AI..."):
+                    if st.button(
+                        f"⚡ Generate Exam Battle from '{pdf_file.name}'",
+                        key="pro_gen_pdf_btn",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        with st.spinner(f"Parsing '{pdf_file.name}' dynamically..."):
                             try:
                                 questions = parse_pdf_to_questions(pdf_bytes, pdf_file.name)
                                 if questions:
+                                    st.session_state.pro_all_questions = questions
                                     st.session_state.pro_questions = questions
                                     st.session_state.pro_show_uploader = False
                                     _reset_pro_match(clear_logs=False)
+                                    st.toast(f"✅ Loaded {len(questions)} questions from {pdf_file.name}!", icon="🔥")
                                     st.rerun()
                                 else:
                                     st.warning("No questions could be extracted from this PDF.")
@@ -357,7 +363,7 @@ def render_pro_mode() -> None:
 
             with col_up2:
                 img_file = st.file_uploader(
-                    "📸 Snap Single Problem Image (Sarvam Vision 3B)",
+                    "📸 Or Snap Single Question Image (Sarvam Vision 3B)",
                     type=["png", "jpg", "jpeg"],
                     key="pro_img_up",
                 )
@@ -368,15 +374,16 @@ def render_pro_mode() -> None:
                             try:
                                 extracted = parse_cropped_problem_vision_3b(img_bytes, img_file.name).strip()
                                 if extracted:
-                                    st.session_state.pro_questions.insert(
-                                        0,
-                                        {
-                                            "question": extracted[:400],
-                                            "options": [],
-                                            "answer": "Verify with AI Tutor",
-                                            "hint": "Break down the given values step by step.",
-                                        },
-                                    )
+                                    new_q = {
+                                        "q_num": 1,
+                                        "section": "General",
+                                        "question": extracted[:400],
+                                        "options": [],
+                                        "answer": "Verify with AI Tutor",
+                                        "hint": "Break down the given values step by step.",
+                                    }
+                                    st.session_state.pro_all_questions.insert(0, new_q)
+                                    st.session_state.pro_questions.insert(0, new_q)
                                     st.session_state.pro_q_idx = 0
                                     st.session_state.pro_show_uploader = False
                                     st.rerun()
@@ -392,6 +399,31 @@ def render_pro_mode() -> None:
         st.info("Upload an exam PDF or problem screenshot above (or say 'Open upload' in the Voice Commander) to start a Pro Voice Battle.")
         render_footer()
         return
+
+    # --- DYNAMIC PDF SECTION SWITCHER (AUTO-DETECTS PART I / PART II / ETC.) ---
+    all_qs = st.session_state.pro_all_questions or st.session_state.pro_questions
+    dynamic_sections = list(
+        dict.fromkeys(q["section"] for q in all_qs if q.get("section") and q["section"] != "General")
+    )
+
+    if len(dynamic_sections) > 1:
+        all_label = f"All Sections ({len(all_qs)} Qs)"
+        sec_options = [all_label] + dynamic_sections
+        selected_sec = st.radio(
+            "📑 Detected PDF Sections",
+            options=sec_options,
+            horizontal=True,
+            key="pro_dynamic_section_radio",
+        )
+        target_qs = (
+            all_qs
+            if selected_sec == all_label
+            else [q for q in all_qs if q.get("section") == selected_sec]
+        )
+        if target_qs and target_qs != st.session_state.pro_questions:
+            st.session_state.pro_questions = target_qs
+            _reset_pro_match(clear_logs=False)
+            st.rerun()
 
     # --- 3D HTML5 CANVAS STADIUM RENDERER ---
     total_q = len(st.session_state.pro_questions)
@@ -448,8 +480,7 @@ def render_pro_mode() -> None:
             speaker = st.session_state.pro_custom_voice_id or default_speaker_id
             tts_text = full_q_text if lang_code == "en-IN" else translated_q
             tts_res = synthesize_speech_with_fallback(
-                text=tts_text,
-                language_code=lang_code,
+                text=tts_text,                language_code=lang_code,
                 speaker=speaker,
                 preferred_model=tts_model,
             )
