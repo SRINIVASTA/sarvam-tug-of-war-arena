@@ -389,17 +389,19 @@ def render_pro_mode() -> None:
                                     st.session_state.pro_q_idx = 0
                                     st.session_state.pro_show_uploader = False
                                     st.rerun()
-                                else:
+                                                              else:
                                     st.warning("No readable text found in the image. Try a clearer photo.")
                             except Exception as e:
                                 st.error(f"Image Processing Error: {e}")
- win_thresh = st.session_state.pro_win_threshold
+
+    win_thresh = st.session_state.pro_win_threshold
 
     if not st.session_state.pro_questions:
         render_arena_svg(rope_pos=0, win_threshold=win_thresh)
         st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
         render_footer()
         return
+
 
     # --- DYNAMIC PDF SECTION SWITCHER ---
     all_qs = st.session_state.pro_all_questions or st.session_state.pro_questions
