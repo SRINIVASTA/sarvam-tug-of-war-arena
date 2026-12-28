@@ -506,19 +506,42 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
 
     lang_map = {
         "english": "English Only",
+        "ఇంగ్లీష్": "English Only",
+        "ఇంగ్లిష్": "English Only",
+        "इंग्लिश": "English Only",
         "telugu": "English + Telugu (తెలుగు)",
         "తెలుగు": "English + Telugu (తెలుగు)",
+        "तेलुगु": "English + Telugu (తెలుగు)",
         "hindi": "English + Hindi (हिन्दी)",
+        "హిందీ": "English + Hindi (हिन्दी)",
+        "హింది": "English + Hindi (हिन्दी)",
         "हिन्दी": "English + Hindi (हिन्दी)",
         "हिंदी": "English + Hindi (हिन्दी)",
         "tamil": "English + Tamil (தமிழ்)",
+        "తమిళ్": "English + Tamil (தமிழ்)",
+        "తమిళం": "English + Tamil (தமிழ்)",
+        "தமிழ்": "English + Tamil (தமிழ்)",
         "kannada": "English + Kannada (ಕನ್ನಡ)",
+        "కన్నడ": "English + Kannada (ಕನ್ನಡ)",
+        "ಕನ್ನಡ": "English + Kannada (ಕನ್ನಡ)",
         "malayalam": "English + Malayalam (മലയാളം)",
+        "మలయాళం": "English + Malayalam (മലയാളം)",
+        "മലയാളം": "English + Malayalam (മലയാളം)",
         "marathi": "English + Marathi (मराठी)",
+        "మరాఠీ": "English + Marathi (मराठी)",
+        "मराठी": "English + Marathi (मराठी)",
         "bengali": "English + Bengali (বাংলা)",
+        "బెంగాలీ": "English + Bengali (বাংলা)",
+        "বাংলা": "English + Bengali (বাংলা)",
         "gujarati": "English + Gujarati (ગુજરાતી)",
+        "గుజరాతీ": "English + Gujarati (ગુજરાતી)",
+        "ગુજરાતી": "English + Gujarati (ગુજરાતી)",
         "punjabi": "English + Punjabi (ਪੰਜਾਬੀ)",
+        "పంజాబీ": "English + Punjabi (ਪੰਜਾਬੀ)",
+        "ਪੰਜਾਬੀ": "English + Punjabi (ਪੰਜਾਬੀ)",
         "odia": "English + Odia (ଓଡ଼ିଆ)",
+        "ఒడియా": "English + Odia (ଓଡ଼ିଆ)",
+        "ଓଡ଼ିଆ": "English + Odia (ଓଡ଼ିଆ)",
     }
     for kw, target_lbl in lang_map.items():
         if kw in low:
@@ -530,9 +553,13 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
 
     client = get_client()
     prompt = (
-        "Map the spoken arena command to ONE JSON object with keys 'action' and 'value'.\n"
+        "Map the spoken arena command (which may be transliterated in Telugu/Hindi script) to ONE JSON object with keys 'action' and 'value'.\n"
         "Allowed actions: 'open_upload', 'set_language', 'set_questions', 'reset_match', "
         "'download_csv', 'next_question', 'read_aloud', 'answer_alpha', 'answer_omega', 'none'.\n"
+        "For 'set_language', 'value' MUST be one of: 'English Only', 'English + Telugu (తెలుగు)', "
+        "'English + Hindi (हिन्दी)', 'English + Tamil (தமிழ்)', 'English + Kannada (ಕನ್ನಡ)', "
+        "'English + Malayalam (മലയാളം)', 'English + Marathi (मराठी)', 'English + Bengali (বাংলা)', "
+        "'English + Gujarati (ગુજરાતી)', 'English + Punjabi (ਪੰਜਾਬੀ)', 'English + Odia (ଓଡ଼ିଆ)'.\n"
         f"Spoken command: {clean}"
     )
     res = client.chat.completions(
