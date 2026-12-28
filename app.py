@@ -172,21 +172,23 @@ def handle_answer(team: str, selected: str) -> None:
     )
 init_session()
 render_header()
-sync_voice_params(STREAMS, WIN_OPTIONS)
-inject_voice_control()
 
 arena_mode = st.radio(
     "🎮 Arena Mode",
     ["⚡ Classic Mode (18 Tracks)", "🚀 AI Pro Mode (11 Sarvam Models)"],
-    index=0,
     horizontal=True,
     label_visibility="collapsed",
+    key="arena_mode_selector",
 )
 
 if arena_mode == "🚀 AI Pro Mode (11 Sarvam Models)":
+    inject_voice_control()
     from src.pro_arena_mode import render_pro_mode
     render_pro_mode()
     st.stop()
+
+sync_voice_params(STREAMS, WIN_OPTIONS)
+inject_voice_control()
 
 lang_code, lang_name, speaker_id = INDIC_LANGUAGES[st.session_state.lang_label]
 # --- TOP CONTROL BAR (5 Columns) ---
