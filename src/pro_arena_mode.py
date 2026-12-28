@@ -237,51 +237,58 @@ def render_pro_mode() -> None:
     # --- PYTHON SARVAM VOICE COMMANDER (SAARAS + 105B) ---
     vc_col1, vc_col2 = st.columns([3.2, 1])
     with vc_col1:
-        cmd_audio = st.audio_input(
-            f"🎙️ Sarvam Voice Commander ({lang_name} / English): Say 'Open upload', 'Switch to Hindi', '10 questions', 'Read aloud', 'Next', 'Reset', or 'CSV'",
-            key="pro_python_voice_cmd",
-        )
-    with vc_col2:
-        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-        run_voice_cmd = st.button("⚡ Run Voice Command", key="pro_run_vc_btn", use_container_width=True)
+    # --- PYTHON SARVAM VOICE COMMANDER (AUTO-RUNS WHEN YOU STOP RECORDING) ---
+    cmd_audio = st.audio_input(
+        f"🎙️ Sarvam Voice Commander ({lang_name} / English): Tap mic, speak ('Open upload', 'Switch to Hindi', '10 questions', 'Read aloud', 'Next', 'Reset', or 'CSV'), then tap Stop",
+        key="pro_python_voice_cmd",
+    )
 
-    if cmd_audio is not None and run_voice_cmd:
-        with st.spinner("Processing voice command via Saaras + Sarvam-105B..."):
-            cmd_res = parse_arena_voice_command(cmd_audio.getvalue(), lang_code=lang_code)
-            act = cmd_res.get("action", "none")
-            val = cmd_res.get("value", "")
-            heard = cmd_res.get("transcript", "")
-            st.toast(f"🎙️ Heard: '{heard}' → {act}", icon="🤖")
+    if cmd_audio is not None:
+        audio_sig = f"{cmd_audio.name}_{cmd_audio.size}"
+        if st.session_state.get("last_vc_audio_sig") != audio_sig:
+            st.session_state["last_vc_audio_sig"] = audio_sig
+            cmd_audio.seek(0)
+            audio_bytes = cmd_audio.read()
 
-            if act == "open_upload":
-                st.session_state.pro_show_uploader = True
-                st.rerun()
-            elif act == "set_language" and val in INDIC_LANGUAGES:
-                st.session_state.pro_lang_label = val
-                st.rerun()
-            elif act == "set_questions" and val.isdigit() and int(val) in WIN_OPTIONS:
-                st.session_state.pro_win_threshold = int(val)
-                _reset_pro_match(clear_logs=False)
-                st.rerun()
-            elif act == "reset_match":
-                _reset_pro_match(clear_logs=True)
-                st.rerun()
-            elif act == "download_csv":
-                st.session_state.pro_show_csv_banner = True
-                st.rerun()
-            elif act == "read_aloud":
-                st.session_state.pro_auto_read_aloud = True
-                st.rerun()
-            elif act == "next_question" and st.session_state.pro_questions:
-                st.session_state.pro_q_idx += 1
-                st.session_state.pro_tutor_chat = []
-                st.rerun()
-            elif act in ("answer_alpha", "answer_omega") and st.session_state.pro_questions:
-                st.query_params["pro_cmd"] = "alpha" if act == "answer_alpha" else "omega"
-                st.query_params["pro_val"] = val
-                st.rerun()
-            else:
-                st.warning(f"Heard '{heard}', but didn't match an arena command. Try 'Open upload', 'Switch to Telugu', or 'Next question'.")
+            with st.spinner("Transcribing & executing command via Sarvam Saaras..."):
+                cmd_res = parse_arena_voice_command(audio_bytes, lang_code=lang_code)
+                act = cmd_res.get("action", "none")
+                val = cmd_res.get("value", "")
+                heard = cmd_res.get("transcript", "")
+
+                if not heard:
+                    st.warning("🎙️ No speech detected—speak clearly after tapping the mic, then tap Stop.")
+                else:
+                    st.info(f"🎙️ **Heard:** _{heard}_ → **Action:** `{act}`")
+                    if act == "open_upload":
+                        st.session_state.pro_show_uploader = True
+                        st.rerun()
+                    elif act == "set_language" and val in INDIC_LANGUAGES:
+                        st.session_state.pro_lang_label = val
+                        st.rerun()
+                    elif act == "set_questions" and val.isdigit() and int(val) in WIN_OPTIONS:
+                        st.session_state.pro_win_threshold = int(val)
+                        _reset_pro_match(clear_logs=False)
+                        st.rerun()
+                    elif act == "reset_match":
+                        _reset_pro_match(clear_logs=True)
+                        st.rerun()
+                    elif act == "download_csv":
+                        st.session_state.pro_show_csv_banner = True
+                        st.rerun()
+                    elif act == "read_aloud":
+                        st.session_state.pro_auto_read_aloud = True
+                        st.rerun()
+                    elif act == "next_question" and st.session_state.pro_questions:
+                        st.session_state.pro_q_idx += 1
+                        st.session_state.pro_tutor_chat = []
+                        st.rerun()
+                    elif act in ("answer_alpha", "answer_omega") and st.session_state.pro_questions:
+                        st.query_params["pro_cmd"] = "alpha" if act == "answer_alpha" else "omega"
+                        st.query_params["pro_val"] = val
+                        st.rerun()
+                    else:
+                        st.warning(f"Heard '{heard}', but didn't match a command. Try 'Open upload', 'Switch to Telugu', or 'Next question'.")
  # --- SIDEBAR: 7 ENGINE SETTINGS & OPTIONAL TOOLS ---
     with st.sidebar:
         with st.expander("⚙️ Engine Settings (11-Model Controls)", expanded=True):
