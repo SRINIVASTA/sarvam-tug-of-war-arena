@@ -182,7 +182,6 @@ arena_mode = st.radio(
 )
 
 if arena_mode == "🚀 AI Pro Mode (11 Sarvam Models)":
-    inject_voice_control()
     from src.pro_arena_mode import render_pro_mode
     render_pro_mode()
     st.stop()
