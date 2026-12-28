@@ -183,40 +183,43 @@ def render_pro_mode() -> None:
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
 
-    # --- TOP CONTROL BAR (POPOVER CONTROLS MATCHING CLASSIC MODE) ---
-    top_c1, top_c2, top_c3, top_c4, top_c5 = st.columns((2.2, 2.2, 1.8, 1.3, 1.5))
+    # --- TOP CONTROL BAR (RELIABLE SELECTBOXES + RESET + CSV) ---
+    top_c1, top_c2, top_c3, top_c4, top_c5 = st.columns((1.8, 2.5, 2.0, 1.2, 1.5))
 
     with top_c1:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         up_btn_label = (
             f"📂 Files ({len(st.session_state.pro_questions)} Qs)"
             if st.session_state.pro_questions
-            else "📂 Upload PDF / Image"
+            else "📂 Upload PDF / Img"
         )
         if st.button(up_btn_label, key="pro_toggle_up", use_container_width=True):
             st.session_state.pro_show_uploader = not st.session_state.pro_show_uploader
             st.rerun()
 
     with top_c2:
-        with st.popover(f"🌐 {st.session_state.pro_lang_label}", use_container_width=True):
-            for lbl in INDIC_LANGUAGES:
-                if st.button(lbl, key=f"pro_lang_btn_{lbl}", use_container_width=True):
-                    st.session_state.pro_lang_label = lbl
-                    st.rerun()
+        st.selectbox(
+            "🌐 Language",
+            options=list(INDIC_LANGUAGES.keys()),
+            key="pro_lang_label",
+        )
 
     with top_c3:
-        with st.popover(f"🎯 {st.session_state.pro_win_threshold} Questions / Team", use_container_width=True):
-            for w_item in WIN_OPTIONS:
-                if st.button(f"{w_item} Questions / Team", key=f"pro_win_btn_{w_item}", use_container_width=True):
-                    st.session_state.pro_win_threshold = w_item
-                    _reset_pro_match(clear_logs=False)
-                    st.rerun()
+        st.selectbox(
+            "🎯 Match Length",
+            options=list(WIN_OPTIONS),
+            format_func=lambda x: f"{x} Questions / Team",
+            key="pro_win_threshold",
+        )
 
     with top_c4:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.button("🔄 Reset", key="pro_top_reset", use_container_width=True):
             _reset_pro_match(clear_logs=True)
             st.rerun()
 
     with top_c5:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.session_state.pro_logs:
             csv_bytes = pd.DataFrame(st.session_state.pro_logs).to_csv(index=False).encode("utf-8")
             st.download_button(
@@ -276,54 +279,61 @@ def render_pro_mode() -> None:
                 except Exception as e:
                     st.warning(f"Document translation unavailable: {e}")
 
-    # --- FEATURE 1 & 2: COLLAPSIBLE EXAM & IMAGE UPLOADERS ---
-    has_questions = len(st.session_state.pro_questions) > 0
-    uploader_label = (
-        f"📂 Loaded {len(st.session_state.pro_questions)} Battle Questions (Click to Upload New PDF / Image)"
-        if has_questions
-        else "📂 Step 1: Upload Exam PDF or Problem Screenshot to Start"
-    )
-    open_uploader = (not has_questions) or st.session_state.pro_force_upload_open
-    st.session_state.pro_force_upload_open = False
+    # --- FEATURE 1 & 2: STABLE EXAM & IMAGE UPLOADERS ---
+    if st.session_state.pro_show_uploader or not st.session_state.pro_questions:
+        with st.container(border=True):
+            col_up1, col_up2 = st.columns(2)
+            with col_up1:
+                pdf_file = st.file_uploader(
+                    "📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)",
+                    type=["pdf"],
+                    key="pro_pdf_up",
+                )
+                if pdf_file is not None:
+                    pdf_bytes = pdf_file.getvalue()
+                    if st.button("⚡ Generate Battle from PDF", key="pro_gen_pdf_btn", use_container_width=True):
+                        with st.spinner("Extracting questions with Sarvam AI..."):
+                            try:
+                                questions = parse_pdf_to_questions(pdf_bytes, pdf_file.name)
+                                if questions:
+                                    st.session_state.pro_questions = questions
+                                    st.session_state.pro_show_uploader = False
+                                    _reset_pro_match(clear_logs=False)
+                                    st.rerun()
+                                else:
+                                    st.warning("No questions could be extracted from this PDF.")
+                            except Exception as e:
+                                st.error(f"PDF Processing Error: {e}")
 
-    with st.expander(uploader_label, expanded=open_uploader):
-        col_up1, col_up2 = st.columns(2)
-        with col_up1:
-            pdf_file = st.file_uploader("📄 Upload Exam PDF (Sarvam Vision 2.1 + 105B)", type=["pdf"])
-            if pdf_file and st.button("⚡ Generate Battle from PDF", use_container_width=True):
-                try:
-                    questions = parse_pdf_to_questions(pdf_file.getvalue(), pdf_file.name)
-                    if questions:
-                        st.session_state.pro_questions = questions
-                        st.session_state.pro_q_idx = 0
-                        st.session_state.pro_rope_offset = 0
-                        st.session_state.pro_score_a = 0
-                        st.session_state.pro_score_b = 0
-                        st.rerun()
-                    else:
-                        st.warning("No questions could be extracted from this PDF.")
-                except Exception as e:
-                    st.error(f"PDF Processing Error: {e}")
-
-        with col_up2:
-            img_file = st.file_uploader("📸 Snap Single Problem Image (Sarvam Vision 3B)", type=["png", "jpg", "jpeg"])
-            if img_file and st.button("⚡ Extract Image Problem", use_container_width=True):
-                with st.spinner("Scanning problem with Sarvam Vision 3B..."):
-                    extracted = parse_cropped_problem_vision_3b(img_file.getvalue(), img_file.name).strip()
-                    if extracted:
-                        st.session_state.pro_questions.insert(
-                            0,
-                            {
-                                "question": extracted[:400],
-                                "options": [],
-                                "answer": "Verify with AI Tutor",
-                                "hint": "Break down the given values step by step.",
-                            },
-                        )
-                        st.session_state.pro_q_idx = 0
-                        st.rerun()
-                    else:
-                        st.warning("No readable text found in the image. Try a clearer photo.")
+            with col_up2:
+                img_file = st.file_uploader(
+                    "📸 Snap Single Problem Image (Sarvam Vision 3B)",
+                    type=["png", "jpg", "jpeg"],
+                    key="pro_img_up",
+                )
+                if img_file is not None:
+                    img_bytes = img_file.getvalue()
+                    if st.button("⚡ Extract Image Problem", key="pro_gen_img_btn", use_container_width=True):
+                        with st.spinner("Scanning problem with Sarvam Vision 3B..."):
+                            try:
+                                extracted = parse_cropped_problem_vision_3b(img_bytes, img_file.name).strip()
+                                if extracted:
+                                    st.session_state.pro_questions.insert(
+                                        0,
+                                        {
+                                            "question": extracted[:400],
+                                            "options": [],
+                                            "answer": "Verify with AI Tutor",
+                                            "hint": "Break down the given values step by step.",
+                                        },
+                                    )
+                                    st.session_state.pro_q_idx = 0
+                                    st.session_state.pro_show_uploader = False
+                                    st.rerun()
+                                else:
+                                    st.warning("No readable text found in the image. Try a clearer photo.")
+                            except Exception as e:
+                                st.error(f"Image Processing Error: {e}")
 
     win_thresh = st.session_state.pro_win_threshold
 
