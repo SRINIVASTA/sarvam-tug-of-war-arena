@@ -607,7 +607,8 @@ def render_pro_mode() -> None:
                         "role": "system",
                         "content": (
                             f"You are a friendly Indian STEM tutor. Explain step-by-step in simple "
-                            f"{lang_name} + English code-mixed style. "                            f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
+                            f"{lang_name} + English code-mixed style. "
+                            f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
                         ),
                     }
                 )
