@@ -15,7 +15,6 @@ from src.sarvam_pro_services import (
     verify_spoken_answer,
 )
 from src.ui_components import render_arena_svg, render_footer
-
 INDIC_LANGUAGES = {
     "English Only": ("en-IN", "English", "payal_en_edtech"),
     "English + Telugu (తెలుగు)": ("te-IN", "Telugu", "kavitha_te_narration"),
