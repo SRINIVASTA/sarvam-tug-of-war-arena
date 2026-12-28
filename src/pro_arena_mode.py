@@ -126,14 +126,14 @@ def _sync_pro_voice_params() -> None:
     if cmd == "lang" or any(k in val for k in lang_keywords):
         for k, label in lang_keywords.items():
             if k in val:
-                st.session_state.pro_lang_label = label
+                st.session_state["_pending_pro_lang"] = label
                 st.toast(f"🎙️ Language set to {label}", icon="🌐")
                 st.rerun()
 
     if cmd == "win":
         for opt in WIN_OPTIONS:
             if str(opt) in val:
-                st.session_state.pro_win_threshold = opt
+                st.session_state["_pending_pro_win"] = opt
                 _reset_pro_match(clear_logs=False)
                 st.toast(f"🎙️ Match set to {opt} questions/team", icon="🏆")
                 st.rerun()
@@ -159,16 +159,22 @@ def _sync_pro_voice_params() -> None:
 
     if cmd == "next" and st.session_state.pro_questions:
         st.session_state.pro_q_idx += 1
+        st.session_state.pro_q_idx_a += 1
+        st.session_state.pro_q_idx_b += 1
         st.session_state.pro_tutor_chat = []
         st.rerun()
 
     if cmd in ("alpha", "omega") and st.session_state.pro_questions:
-        total_q = len(st.session_state.pro_questions)
-        idx = st.session_state.pro_q_idx % total_q
-        current_q = st.session_state.pro_questions[idx]
+        is_alpha = cmd == "alpha"
+        q_list = (
+            (st.session_state.pro_queue_a if is_alpha else st.session_state.pro_queue_b)
+            or st.session_state.pro_questions
+        )
+        raw_idx = st.session_state.pro_q_idx_a if is_alpha else st.session_state.pro_q_idx_b
+        current_q = q_list[raw_idx % len(q_list)]
         options = current_q.get("options", [])
-        pull_dir = -1 if cmd == "alpha" else 1
-        team_label = "🔵 TEAM ALPHA" if cmd == "alpha" else "🟡 TEAM OMEGA"
+        pull_dir = -1 if is_alpha else 1
+        team_label = "🔵 TEAM ALPHA" if is_alpha else "🟡 TEAM OMEGA"
 
         matched_opt = val
         for opt_text in options:
@@ -185,10 +191,12 @@ def _sync_pro_voice_params() -> None:
         if is_ok:
             st.toast(f"✅ {team_label}: Correct ({matched_opt})!", icon="🔥")
             st.session_state.pro_rope_offset += pull_dir
-            if pull_dir < 0:
+            if is_alpha:
                 st.session_state.pro_score_a += 1
+                st.session_state.pro_q_idx_a += 1
             else:
                 st.session_state.pro_score_b += 1
+                st.session_state.pro_q_idx_b += 1
             st.session_state.pro_q_idx += 1
             st.session_state.pro_tutor_chat = []
             st.rerun()
@@ -535,9 +543,10 @@ def render_pro_mode() -> None:
     with nav_col2:
         if st.button("⏭️ Next Question", key="pro_next_q_btn", use_container_width=True):
             st.session_state.pro_q_idx += 1
+            st.session_state.pro_q_idx_a += 1
+            st.session_state.pro_q_idx_b += 1
             st.session_state.pro_tutor_chat = []
             st.rerun()
-
     # --- SPLIT-SCREEN TEAM TAP + AUTO-SUBMIT VOICE BUZZERS ---
     st.divider()
     team_a_col, team_b_col = st.columns(2)
