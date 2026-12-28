@@ -162,6 +162,10 @@ def _sync_pro_voice_params() -> None:
             st.toast(f"❌ {team_label}: Wrong ({matched_opt})", icon="⚠️")
 def render_pro_mode() -> None:
     _init_pro_state()
+    if "_pending_pro_lang" in st.session_state:
+        st.session_state.pro_lang_label = st.session_state.pop("_pending_pro_lang")
+    if "_pending_pro_win" in st.session_state:
+        st.session_state.pro_win_threshold = st.session_state.pop("_pending_pro_win")
     _sync_pro_voice_params()
 
     if st.session_state.pro_show_csv_banner:
@@ -258,10 +262,10 @@ def render_pro_mode() -> None:
                         st.session_state.pro_show_uploader = True
                         st.rerun()
                     elif act == "set_language" and val in INDIC_LANGUAGES:
-                        st.session_state.pro_lang_label = val
+                        st.session_state["_pending_pro_lang"] = val
                         st.rerun()
                     elif act == "set_questions" and val.isdigit() and int(val) in WIN_OPTIONS:
-                        st.session_state.pro_win_threshold = int(val)
+                        st.session_state["_pending_pro_win"] = int(val)
                         _reset_pro_match(clear_logs=False)
                         st.rerun()
                     elif act == "reset_match":
