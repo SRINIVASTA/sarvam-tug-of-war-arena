@@ -36,20 +36,30 @@ def _init_pro_state() -> None:
     defaults = {
         "pro_questions": [],
         "pro_q_idx": 0,
+        "pro_lang_label": "English + Telugu (తెలుగు)",
         "pro_win_threshold": 5,
-        "pro_rope_offset": 0,  # Negative = Team Alpha pulls left, Positive = Team Omega pulls right
+        "pro_rope_offset": 0,
         "pro_score_a": 0,
         "pro_score_b": 0,
         "pro_tutor_chat": [],
         "pro_custom_voice_id": None,
         "pro_logs": [],
-        "pro_force_upload_open": False,
+        "pro_show_uploader": True,
         "pro_show_csv_banner": False,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
+
+def _reset_pro_match(clear_logs: bool = False) -> None:
+    st.session_state.pro_rope_offset = 0
+    st.session_state.pro_score_a = 0
+    st.session_state.pro_score_b = 0
+    st.session_state.pro_q_idx = 0
+    st.session_state.pro_tutor_chat = []
+    if clear_logs:
+        st.session_state.pro_logs = []
 
 def _sync_pro_voice_params() -> None:
     """Reads hands-free voice commands sent via URL query params from voice_control.py."""
@@ -173,57 +183,55 @@ def render_pro_mode() -> None:
 
     st.markdown("## 🚀 Sarvam AI Pro Arena (PDF + Multimodal Voice Battle)")
 
-    # --- TOP CONTROL BAR (MATCHING CLASSIC MODE: LANGUAGE, QUESTIONS/TEAM, RESET, CSV) ---
-    top_c1, top_c2, top_c3, top_c4 = st.columns([2, 2, 1, 1])
+    # --- TOP CONTROL BAR (POPOVER CONTROLS MATCHING CLASSIC MODE) ---
+    top_c1, top_c2, top_c3, top_c4, top_c5 = st.columns((2.2, 2.2, 1.8, 1.3, 1.5))
 
     with top_c1:
-        selected_lang_label = st.selectbox(
-            "🌐 Language",
-            list(INDIC_LANGUAGES.keys()),
-            index=1,  # Default: English + Telugu (తెలుగు)
-            key="pro_lang_select",
+        up_btn_label = (
+            f"📂 Files ({len(st.session_state.pro_questions)} Qs)"
+            if st.session_state.pro_questions
+            else "📂 Upload PDF / Image"
         )
-        lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
+        if st.button(up_btn_label, key="pro_toggle_up", use_container_width=True):
+            st.session_state.pro_show_uploader = not st.session_state.pro_show_uploader
+            st.rerun()
 
     with top_c2:
-        selected_win = st.selectbox(
-            "🏆 Match Length",
-            WIN_OPTIONS,
-            index=WIN_OPTIONS.index(st.session_state.pro_win_threshold),
-            format_func=lambda x: f"{x} questions/team",
-            key="pro_win_select",
-        )
-        if selected_win != st.session_state.pro_win_threshold:
-            st.session_state.pro_win_threshold = selected_win
-            st.session_state.pro_rope_offset = 0
-            st.session_state.pro_score_a = 0
-            st.session_state.pro_score_b = 0
-            st.session_state.pro_q_idx = 0
-            st.rerun()
+        with st.popover(f"🌐 {st.session_state.pro_lang_label}", use_container_width=True):
+            for lbl in INDIC_LANGUAGES:
+                if st.button(lbl, key=f"pro_lang_btn_{lbl}", use_container_width=True):
+                    st.session_state.pro_lang_label = lbl
+                    st.rerun()
 
     with top_c3:
-        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Reset Match", key="pro_top_reset", use_container_width=True):
-            st.session_state.pro_rope_offset = 0
-            st.session_state.pro_score_a = 0
-            st.session_state.pro_score_b = 0
-            st.session_state.pro_q_idx = 0
-            st.session_state.pro_logs = []
-            st.rerun()
+        with st.popover(f"🎯 {st.session_state.pro_win_threshold} Questions / Team", use_container_width=True):
+            for w_item in WIN_OPTIONS:
+                if st.button(f"{w_item} Questions / Team", key=f"pro_win_btn_{w_item}", use_container_width=True):
+                    st.session_state.pro_win_threshold = w_item
+                    _reset_pro_match(clear_logs=False)
+                    st.rerun()
 
     with top_c4:
-        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+        if st.button("🔄 Reset", key="pro_top_reset", use_container_width=True):
+            _reset_pro_match(clear_logs=True)
+            st.rerun()
+
+    with top_c5:
         if st.session_state.pro_logs:
             csv_bytes = pd.DataFrame(st.session_state.pro_logs).to_csv(index=False).encode("utf-8")
             st.download_button(
-                "📥 CSV Logs",
+                "📥 CSV Report",
                 data=csv_bytes,
                 file_name="sarvam_pro_arena_telemetry.csv",
                 mime="text/csv",
                 use_container_width=True,
+                key="pro_top_csv_dl",
             )
         else:
-            st.button("📥 CSV Logs", disabled=True, use_container_width=True, key="pro_csv_disabled")
+            st.button("📥 CSV (0)", disabled=True, use_container_width=True, key="pro_csv_disabled")
+
+    selected_lang_label = st.session_state.pro_lang_label
+    lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
 
     # --- SIDEBAR: 6 ENGINE SETTINGS & OPTIONAL TOOLS ---
     with st.sidebar:
