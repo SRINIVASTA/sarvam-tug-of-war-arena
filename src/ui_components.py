@@ -3,21 +3,28 @@ import streamlit as st
 
 
 def render_header() -> None:
-    """Renders a compact, responsive desktop & smartboard headline."""
-    header_html = """
-    <div style="text-align:center; padding: 2px 0 8px 0;">
-        <div style="font-size: clamp(1.15rem, 2.2vw, 1.85rem); font-weight: 800;
-                    background: linear-gradient(90deg, #38bdf8, #f8fafc, #fbbf24);
-                    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-                    letter-spacing: 0.4px;">
-            🪢 Sarvam Tug-of-War Maths &amp; Engineering Arena
+    """Renders a compact, responsive desktop & smartboard headline with left Logout button."""
+    col_logout, col_title, col_spacer = st.columns([1.1, 7.8, 1.1])
+    with col_logout:
+        if st.session_state.get("authenticated"):
+            if st.button("🚪 Logout", key="header_logout_btn", use_container_width=True):
+                st.session_state.authenticated = False
+                st.rerun()
+    with col_title:
+        header_html = """
+        <div style="text-align:center; padding: 2px 0 8px 0;">
+            <div style="font-size: clamp(1.15rem, 2.2vw, 1.85rem); font-weight: 800;
+                        background: linear-gradient(90deg, #38bdf8, #f8fafc, #fbbf24);
+                        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+                        letter-spacing: 0.4px;">
+                🪢 Sarvam Tug-of-War Maths &amp; Engineering Arena
+            </div>
+            <div style="font-size: clamp(0.72rem, 1vw, 0.88rem); color: #94a3b8; margin-top: 1px;">
+                Multilingual Bharat STEM Battle • Powered by Sarvam Translate, Bulbul v4 &amp; Sarvam-105B
+            </div>
         </div>
-        <div style="font-size: clamp(0.72rem, 1vw, 0.88rem); color: #94a3b8; margin-top: 1px;">
-            Multilingual Bharat STEM Battle • Powered by Sarvam Translate, Bulbul v4 &amp; Sarvam-105B
-        </div>
-    </div>
-    """
-    st.markdown(header_html, unsafe_allow_html=True)
+        """
+        st.markdown(header_html, unsafe_allow_html=True)
 
 
 def inject_kiosk_css() -> None:
