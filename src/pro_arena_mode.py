@@ -1,4 +1,5 @@
 import base64
+import random
 import pandas as pd
 import streamlit as st
 from src.sarvam_pro_services import (
@@ -14,7 +15,6 @@ from src.sarvam_pro_services import (
     translate_with_model,
     verify_spoken_answer,
 )
-import random
 from src.ui_components import render_arena_svg, render_footer
 
 INDIC_LANGUAGES = {
@@ -62,6 +62,7 @@ def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[li
 
     return [questions[i] for i in idx_a], [questions[i] for i in idx_b]
 
+
 def _init_pro_state() -> None:
     defaults = {
         "pro_all_questions": [],
@@ -87,6 +88,7 @@ def _init_pro_state() -> None:
         if key not in st.session_state:
             st.session_state[key] = val
 
+
 def _reset_pro_match(clear_logs: bool = False) -> None:
     st.session_state.pro_rope_offset = 0
     st.session_state.pro_score_a = 0
@@ -101,9 +103,6 @@ def _reset_pro_match(clear_logs: bool = False) -> None:
     st.session_state.pro_tutor_chat = []
     if clear_logs:
         st.session_state.pro_logs = []
-
-
-
 def _sync_pro_voice_params() -> None:
     """Executes queued voice actions from URL params or Python Sarvam Voice Commander."""
     qp = st.query_params
@@ -178,7 +177,9 @@ def _sync_pro_voice_params() -> None:
             or st.session_state.pro_questions
         )
         raw_idx = st.session_state.pro_q_idx_a if is_alpha else st.session_state.pro_q_idx_b
-        current_q = q_list[raw_idx % len(q_list)]
+        if raw_idx >= len(q_list):
+            return
+        current_q = q_list[raw_idx]
         options = current_q.get("options", [])
         pull_dir = -1 if is_alpha else 1
         team_label = "🔵 TEAM ALPHA" if is_alpha else "🟡 TEAM OMEGA"
@@ -200,15 +201,20 @@ def _sync_pro_voice_params() -> None:
             st.session_state.pro_rope_offset += pull_dir
             if is_alpha:
                 st.session_state.pro_score_a += 1
-                st.session_state.pro_q_idx_a += 1
             else:
                 st.session_state.pro_score_b += 1
-                st.session_state.pro_q_idx_b += 1
-            st.session_state.pro_q_idx += 1
-            st.session_state.pro_tutor_chat = []
-            st.rerun()
         else:
             st.toast(f"❌ {team_label}: Wrong ({matched_opt})", icon="⚠️")
+
+        if is_alpha:
+            st.session_state.pro_q_idx_a += 1
+        else:
+            st.session_state.pro_q_idx_b += 1
+        st.session_state.pro_q_idx += 1
+        st.session_state.pro_tutor_chat = []
+        st.rerun()
+
+
 def render_pro_mode() -> None:
     _init_pro_state()
     if "_pending_pro_lang" in st.session_state:
@@ -260,6 +266,7 @@ def render_pro_mode() -> None:
             key="pro_win_threshold",
             on_change=lambda: _reset_pro_match(clear_logs=False),
         )
+
     with top_c4:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.button("🔄 Reset", key="pro_top_reset", use_container_width=True):
@@ -280,13 +287,12 @@ def render_pro_mode() -> None:
             )
         else:
             st.button("📥 CSV (0)", disabled=True, use_container_width=True, key="pro_csv_disabled")
-
     selected_lang_label = st.session_state.pro_lang_label
     lang_code, lang_name, default_speaker_id = INDIC_LANGUAGES[selected_lang_label]
 
     # --- PYTHON SARVAM VOICE COMMANDER (AUTO-RUNS ON STOP) ---
     cmd_audio = st.audio_input(
-        f"🎙️ Sarvam Voice Commander ({lang_name} / English): Tap mic, speak ('Open upload', 'Switch to Hindi', '10 questions', 'Read aloud', 'Next', 'Reset', or 'CSV'), then tap Stop",
+        f"🎙️ Sarvam Voice Commander ({lang_name} / English): Tap mic, speak ('Open upload', 'Switch to Hindi', '10 questions', 'Max questions', 'Next', 'Reset', or 'CSV'), then tap Stop",
         key="pro_python_voice_cmd",
     )
 
@@ -449,22 +455,20 @@ def render_pro_mode() -> None:
                                     }
                                     st.session_state.pro_all_questions.insert(0, new_q)
                                     st.session_state.pro_questions.insert(0, new_q)
-                                    st.session_state.pro_q_idx = 0
+                                    _reset_pro_match(clear_logs=False)
                                     st.session_state.pro_show_uploader = False
                                     st.rerun()
                                 else:
                                     st.warning("No readable text found in the image. Try a clearer photo.")
                             except Exception as e:
                                 st.error(f"Image Processing Error: {e}")
-
     win_thresh = st.session_state.pro_win_threshold
 
     if not st.session_state.pro_questions:
-        render_arena_svg(rope_pos=0, win_threshold=win_thresh)
+        render_arena_svg(rope_pos=0, win_threshold=5)
         st.info("Upload an exam PDF or problem screenshot above to start a Pro Voice Battle.")
         render_footer()
         return
-
 
     # --- DYNAMIC PDF SECTION SWITCHER ---
     all_qs = st.session_state.pro_all_questions or st.session_state.pro_questions
@@ -491,100 +495,135 @@ def render_pro_mode() -> None:
             _reset_pro_match(clear_logs=False)
             st.rerun()
 
+    # --- BUILD/ENSURE INDEPENDENT TEAM QUEUES ---
+    expected_quota = _resolve_quota(len(st.session_state.pro_questions), win_thresh)
+    if (
+        not st.session_state.pro_queue_a
+        or not st.session_state.pro_queue_b
+        or len(st.session_state.pro_queue_a) != expected_quota
+    ):
+        qa, qb = _build_team_queues(st.session_state.pro_questions, win_thresh)
+        st.session_state.pro_queue_a = qa
+        st.session_state.pro_queue_b = qb
+        st.session_state.pro_q_idx_a = 0
+        st.session_state.pro_q_idx_b = 0
+
+    quota = len(st.session_state.pro_queue_a)
+    idx_a = st.session_state.pro_q_idx_a
+    idx_b = st.session_state.pro_q_idx_b
+
     # --- 3D HTML5 CANVAS STADIUM RENDERER ---
-    total_q = len(st.session_state.pro_questions)
     render_arena_svg(
         rope_pos=st.session_state.pro_rope_offset,
-        win_threshold=win_thresh,
-        team_a_name=f"TEAM ALPHA ({st.session_state.pro_score_a}/{win_thresh})",
-        team_b_name=f"TEAM OMEGA ({st.session_state.pro_score_b}/{win_thresh})",
+        win_threshold=quota,
+        team_a_name=f"TEAM ALPHA ({st.session_state.pro_score_a}/{quota})",
+        team_b_name=f"TEAM OMEGA ({st.session_state.pro_score_b}/{quota})",
     )
 
-    # --- ACTIVE BATTLE STAGE ---
-    idx = st.session_state.pro_q_idx % total_q
-    current_q = st.session_state.pro_questions[idx]
-    options = current_q.get("options", [])
-
-    full_q_text = current_q["question"]
-    if options:
-        full_q_text += "\n" + "  |  ".join(options)
-
-    if lang_code == "en-IN":
-        translated_q = ""
-        translated_block = ""
-    else:
-        translated_q = translate_with_model(
-            full_q_text,
-            target_language_code=lang_code,
-            model=trans_model,
-        )
-        translated_block = f'<div style="font-size:0.85em;color:#fbbf24;margin-top:8px;">{translated_q}</div>'
-
-    options_html = ""
-    if options:
-        opts_formatted = "<br>".join(f"&nbsp;&nbsp;• <b>{opt}</b>" for opt in options)
-        options_html = f'<div style="text-align:left;margin-top:8px;font-size:0.95em;color:#e2e8f0;">{opts_formatted}</div>'
-
-    st.markdown(
-        f"""
-        <div class="question-box">
-            <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">ROUND {idx + 1} / {total_q} • TARGET: {win_thresh} PTS</div>
-            <div>{current_q['question']}</div>
-            {options_html}
-            {translated_block}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # --- READ ALOUD & NEXT QUESTION ---
-    nav_col1, nav_col2 = st.columns([1, 1])
-    with nav_col1:
-        read_clicked = st.button(f"🔊 Read Aloud ({lang_name})", key="pro_read_aloud_btn", use_container_width=True)
-        if read_clicked or st.session_state.pro_auto_read_aloud:
-            st.session_state.pro_auto_read_aloud = False
-            speaker = st.session_state.pro_custom_voice_id or default_speaker_id
-            tts_text = full_q_text if lang_code == "en-IN" else translated_q
-            tts_res = synthesize_speech_with_fallback(
-                text=tts_text,
-                language_code=lang_code,
-                speaker=speaker,
-                preferred_model=tts_model,
-            )
-            audios = getattr(tts_res, "audios", None)
-            if audios:
-                st.audio(base64.b64decode(audios[0]), format="audio/wav", autoplay=True)
-
-    with nav_col2:
-        if st.button("⏭️ Next Question", key="pro_next_q_btn", use_container_width=True):
-            st.session_state.pro_q_idx += 1
-            st.session_state.pro_q_idx_a += 1
-            st.session_state.pro_q_idx_b += 1
-            st.session_state.pro_tutor_chat = []
+    # --- CHECK MATCH COMPLETION ---
+    if idx_a >= quota and idx_b >= quota:
+        sa, sb = st.session_state.pro_score_a, st.session_state.pro_score_b
+        if sa > sb:
+            st.success(f"🏆 **TEAM ALPHA WINS!** Final Score: {sa} – {sb}")
+        elif sb > sa:
+            st.success(f"🏆 **TEAM OMEGA WINS!** Final Score: {sb} – {sa}")
+        else:
+            st.info(f"🤝 **IT'S A TIE!** Final Score: {sa} – {sb}")
+        if st.button("🔄 Play Again", type="primary", use_container_width=True):
+            _reset_pro_match(clear_logs=False)
             st.rerun()
-    # --- SPLIT-SCREEN TEAM TAP + AUTO-SUBMIT VOICE BUZZERS ---
+        render_footer()
+        return
+
+    # --- SPLIT-SCREEN INDEPENDENT TEAM CARDS + TAP + AUTO-SUBMIT VOICE BUZZERS ---
     st.divider()
     team_a_col, team_b_col = st.columns(2)
 
-    for team_label, team_key, col, pull_dir in [
-        ("🔵 TEAM ALPHA", "team_a", team_a_col, -1),
-        ("🟡 TEAM OMEGA", "team_b", team_b_col, 1),
-    ]:
+    teams_config = [
+        ("🔵 TEAM ALPHA", "team_a", team_a_col, -1, st.session_state.pro_queue_a, idx_a, "pro_q_idx_a"),
+        ("🟡 TEAM OMEGA", "team_b", team_b_col, 1, st.session_state.pro_queue_b, idx_b, "pro_q_idx_b"),
+    ]
+
+    active_tutor_q = None
+
+    for team_label, team_key, col, pull_dir, t_queue, t_idx, idx_state_key in teams_config:
         with col:
             st.markdown(f"#### {team_label}")
+            if t_idx >= quota:
+                st.success(f"✅ {team_label} finished all {quota} questions! Waiting for opponent...")
+                continue
+
+            current_q = t_queue[t_idx]
+            if active_tutor_q is None:
+                active_tutor_q = current_q
+            options = current_q.get("options", [])
+
+            full_q_text = current_q["question"]
+            if options:
+                full_q_text += "\n" + "  |  ".join(options)
+
+            if lang_code == "en-IN":
+                translated_q = ""
+                translated_block = ""
+            else:
+                translated_q = translate_with_model(
+                    full_q_text,
+                    target_language_code=lang_code,
+                    model=trans_model,
+                )
+                translated_block = f'<div style="font-size:0.85em;color:#fbbf24;margin-top:8px;">{translated_q}</div>'
+
+            options_html = ""
+            if options:
+                opts_formatted = "<br>".join(f"&nbsp;&nbsp;• <b>{opt}</b>" for opt in options)
+                options_html = f'<div style="text-align:left;margin-top:8px;font-size:0.95em;color:#e2e8f0;">{opts_formatted}</div>'
+
+            st.markdown(
+                f"""
+                <div class="question-box">
+                    <div style="font-size:0.85rem;color:#38bdf8;margin-bottom:4px;">{team_label} • QUESTION {t_idx + 1} / {quota}</div>
+                    <div>{current_q['question']}</div>
+                    {options_html}
+                    {translated_block}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            # Per-team Read Aloud & Skip buttons
+            b_col1, b_col2 = st.columns(2)
+            with b_col1:
+                if st.button(f"🔊 Read ({lang_name})", key=f"read_{team_key}_q{t_idx}", use_container_width=True):
+                    speaker = st.session_state.pro_custom_voice_id or default_speaker_id
+                    tts_text = full_q_text if lang_code == "en-IN" else translated_q
+                    tts_res = synthesize_speech_with_fallback(
+                        text=tts_text,
+                        language_code=lang_code,
+                        speaker=speaker,
+                        preferred_model=tts_model,
+                    )
+                    audios = getattr(tts_res, "audios", None)
+                    if audios:
+                        st.audio(base64.b64decode(audios[0]), format="audio/wav", autoplay=True)
+            with b_col2:
+                if st.button("⏭️ Skip Question", key=f"skip_{team_key}_q{t_idx}", use_container_width=True):
+                    st.session_state[idx_state_key] += 1
+                    st.rerun()
+
+            # Tap Option Buttons (Advances this team's question on answer)
             if options:
                 opt_cols = st.columns(2)
                 for o_i, opt_text in enumerate(options):
-                    if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_q{idx}_{o_i}", use_container_width=True):
+                    if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_q{t_idx}_{o_i}", use_container_width=True):
                         expected = current_q["answer"].strip().lower()
                         chosen = opt_text.strip().lower()
                         is_tap_ok = (chosen == expected) or (expected in chosen) or (chosen in expected)
                         st.session_state.pro_logs.append(
                             {
                                 "Team": team_label,
-                                "Question_No": idx + 1,
+                                "Question_No": t_idx + 1,
                                 "Language": selected_lang_label,
-                                "Match_Target": win_thresh,
+                                "Match_Target": quota,
                                 "Question": current_q["question"],
                                 "Input_Mode": "Tap Option",
                                 "Spoken_Or_Selected": opt_text,
@@ -600,15 +639,17 @@ def render_pro_mode() -> None:
                                 st.session_state.pro_score_a += 1
                             else:
                                 st.session_state.pro_score_b += 1
-                            st.session_state.pro_q_idx += 1
-                            st.session_state.pro_tutor_chat = []
-                            st.rerun()
                         else:
-                            st.toast(f"❌ Wrong! Answer: {current_q['answer']}", icon="⚠️")
+                            st.toast(f"❌ {team_label}: Wrong! Answer: {current_q['answer']}", icon="⚠️")
 
-            audio_val = st.audio_input(f"🎙️ Speak answer ({lang_name}) — auto-grades on Stop", key=f"{team_key}_q{idx}")
+                        st.session_state[idx_state_key] += 1
+                        st.session_state.pro_tutor_chat = []
+                        st.rerun()
+
+            # Voice Buzzer (Advances this team's question on answer)
+            audio_val = st.audio_input(f"🎙️ Speak answer ({lang_name}) — auto-grades on Stop", key=f"{team_key}_q{t_idx}")
             if audio_val is not None:
-                team_sig = f"{team_key}_q{idx}_{audio_val.name}_{audio_val.size}"
+                team_sig = f"{team_key}_q{t_idx}_{audio_val.name}_{audio_val.size}"
                 if st.session_state.get(f"last_sig_{team_key}") != team_sig:
                     st.session_state[f"last_sig_{team_key}"] = team_sig
                     audio_val.seek(0)
@@ -631,9 +672,9 @@ def render_pro_mode() -> None:
                     st.session_state.pro_logs.append(
                         {
                             "Team": team_label,
-                            "Question_No": idx + 1,
+                            "Question_No": t_idx + 1,
                             "Language": selected_lang_label,
-                            "Match_Target": win_thresh,
+                            "Match_Target": quota,
                             "Question": current_q["question"],
                             "Input_Mode": "Voice (Saaras + Prism)",
                             "Spoken_Or_Selected": transcript,
@@ -644,22 +685,24 @@ def render_pro_mode() -> None:
                     )
 
                     if is_correct:
-                        st.success(f"✅ Correct! Prism Confidence: {conf:.0%}")
+                        st.toast(f"✅ {team_label}: Correct! ({conf:.0%})", icon="🔥")
                         st.session_state.pro_rope_offset += pull_dir
                         if pull_dir < 0:
                             st.session_state.pro_score_a += 1
                         else:
                             st.session_state.pro_score_b += 1
-                        st.session_state.pro_q_idx += 1
-                        st.session_state.pro_tutor_chat = []
-                        st.rerun()
                     else:
-                        st.error(f"❌ Not quite (Prism Confidence: {conf:.0%}). Try again or ask the AI Tutor!")
+                        st.toast(f"❌ {team_label}: Wrong! Answer: {current_q['answer']}", icon="⚠️")
+
+                    st.session_state[idx_state_key] += 1
+                    st.session_state.pro_tutor_chat = []
+                    st.rerun()
 
     # --- CONVERSATIONAL AI TUTOR DRAWER ---
     st.divider()
+    tutor_q = active_tutor_q or st.session_state.pro_questions[0]
     with st.expander("💡 Bilingual AI Tutor Chat (Sarvam 105B Conversations)", expanded=False):
-        st.caption(f"Quick Hint: {current_q.get('hint', '')}")
+        st.caption(f"Quick Hint: {tutor_q.get('hint', '')}")
         for msg in st.session_state.pro_tutor_chat:
             if msg["role"] != "system":
                 with st.chat_message(msg["role"]):
@@ -674,7 +717,7 @@ def render_pro_mode() -> None:
                         "content": (
                             f"You are a friendly Indian STEM tutor. Explain step-by-step in simple "
                             f"{lang_name} + English code-mixed style. "
-                            f"Current Question: {current_q['question']} | Answer: {current_q['answer']}"
+                            f"Current Question: {tutor_q['question']} | Answer: {tutor_q['answer']}"
                         ),
                     }
                 )
