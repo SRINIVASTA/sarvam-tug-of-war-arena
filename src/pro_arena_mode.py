@@ -31,30 +31,36 @@ INDIC_LANGUAGES = {
     "English + Odia (ଓଡ଼ିଆ)": ("od-IN", "Odia", "anushka"),
 }
 
-WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
+WIN_OPTIONS = (3, 5, 7, 10, 20, 50, "Max")
 
 
-def _build_team_queues(questions: list[dict], win_threshold: int) -> tuple[list[dict], list[dict]]:
+def _resolve_quota(total_questions: int, win_option: int | str) -> int:
+    if win_option == "Max":
+        return max(1, total_questions // 2) if total_questions > 1 else 1
+    return int(win_option)
+
+
+def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[list[dict], list[dict]]:
     """Builds independent, non-colliding randomized question lists for Team Alpha and Team Omega."""
     n = len(questions)
+    quota = _resolve_quota(n, win_option)
     if n == 0:
         return [], []
     if n == 1:
-        return [questions[0]] * win_threshold, [questions[0]] * win_threshold
+        return [questions[0]] * quota, [questions[0]] * quota
 
     indices = list(range(n))
     random.shuffle(indices)
 
-    if n >= win_threshold * 2:
-        idx_a = indices[:win_threshold]
-        idx_b = indices[win_threshold : win_threshold * 2]
+    if n >= quota * 2:
+        idx_a = indices[:quota]
+        idx_b = indices[quota : quota * 2]
     else:
-        idx_a = [indices[i % n] for i in range(win_threshold)]
+        idx_a = [indices[i % n] for i in range(quota)]
         rotated = indices[1:] + indices[:1]
-        idx_b = [rotated[i % n] for i in range(win_threshold)]
+        idx_b = [rotated[i % n] for i in range(quota)]
 
     return [questions[i] for i in idx_a], [questions[i] for i in idx_b]
-
 
 def _init_pro_state() -> None:
     defaults = {
@@ -88,7 +94,7 @@ def _reset_pro_match(clear_logs: bool = False) -> None:
     st.session_state.pro_q_idx = 0
     st.session_state.pro_q_idx_a = 0
     st.session_state.pro_q_idx_b = 0
-    pool = st.session_state.pro_all_questions or st.session_state.pro_questions
+    pool = st.session_state.pro_questions or st.session_state.pro_all_questions
     qa, qb = _build_team_queues(pool, st.session_state.pro_win_threshold)
     st.session_state.pro_queue_a = qa
     st.session_state.pro_queue_b = qb
@@ -132,10 +138,11 @@ def _sync_pro_voice_params() -> None:
 
     if cmd == "win":
         for opt in WIN_OPTIONS:
-            if str(opt) in val:
+            if str(opt).lower() in val:
                 st.session_state["_pending_pro_win"] = opt
                 _reset_pro_match(clear_logs=False)
-                st.toast(f"🎙️ Match set to {opt} questions/team", icon="🏆")
+                label = "Max questions" if opt == "Max" else f"{opt} questions/team"
+                st.toast(f"🎙️ Match set to {label}", icon="🏆")
                 st.rerun()
 
     if cmd == "reset":
@@ -249,10 +256,10 @@ def render_pro_mode() -> None:
         st.selectbox(
             "🎯 Match Length",
             options=list(WIN_OPTIONS),
-            format_func=lambda x: f"{x} Questions / Team",
+            format_func=lambda x: "Max Questions" if x == "Max" else f"{x} Questions / Team",
             key="pro_win_threshold",
+            on_change=lambda: _reset_pro_match(clear_logs=False),
         )
-
     with top_c4:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.button("🔄 Reset", key="pro_top_reset", use_container_width=True):
@@ -306,10 +313,16 @@ def render_pro_mode() -> None:
                     elif act == "set_language" and val in INDIC_LANGUAGES:
                         st.session_state["_pending_pro_lang"] = val
                         st.rerun()
-                    elif act == "set_questions" and val.isdigit() and int(val) in WIN_OPTIONS:
-                        st.session_state["_pending_pro_win"] = int(val)
-                        _reset_pro_match(clear_logs=False)
-                        st.rerun()
+                    elif act == "set_questions" or "max" in heard.lower():
+                        parsed_win = (
+                            "Max"
+                            if ("max" in val.lower() or "max" in heard.lower())
+                            else (int(val) if val.isdigit() else None)
+                        )
+                        if parsed_win in WIN_OPTIONS:
+                            st.session_state["_pending_pro_win"] = parsed_win
+                            _reset_pro_match(clear_logs=False)
+                            st.rerun()
                     elif act == "reset_match":
                         _reset_pro_match(clear_logs=True)
                         st.rerun()
@@ -321,6 +334,8 @@ def render_pro_mode() -> None:
                         st.rerun()
                     elif act == "next_question" and st.session_state.pro_questions:
                         st.session_state.pro_q_idx += 1
+                        st.session_state.pro_q_idx_a += 1
+                        st.session_state.pro_q_idx_b += 1
                         st.session_state.pro_tutor_chat = []
                         st.rerun()
                     elif act in ("answer_alpha", "answer_omega") and st.session_state.pro_questions:
