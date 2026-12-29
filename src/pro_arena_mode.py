@@ -1,3 +1,4 @@
+import os
 import base64
 import random
 import pandas as pd
@@ -479,6 +480,19 @@ def render_pro_mode() -> None:
             col_up1, col_up2 = st.columns([1.4, 1])
 
             with col_up1:
+                sample_pdf_path = "assets/NSS,NCC 200 MCQS.pdf"
+                if os.path.exists(sample_pdf_path):
+                    with open(sample_pdf_path, "rb") as f:
+                        sample_pdf_bytes = f.read()
+                    st.download_button(
+                        "📥 Download Sample Exam PDF (NCC & NSS 200 MCQS)",
+                        data=sample_pdf_bytes,
+                        file_name="NSS_NCC_200_MCQS.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="pro_dl_sample_pdf_btn",
+                    )
+
                 pdf_file = st.file_uploader(
                     "📄 Select Exam PDF from Downloads (Sarvam Vision 2.1 + 105B)",
                     type=["pdf"],
