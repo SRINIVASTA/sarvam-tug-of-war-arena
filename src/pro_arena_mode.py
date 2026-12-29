@@ -67,7 +67,7 @@ def _check_option_match(chosen_text: str, expected_text: str, options: list[str]
 
 
 def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[list[dict], list[dict]]:
-    """Builds independent, non-colliding randomized question lists avoiding recently played questions."""
+    """Builds independent, non-colliding randomized question lists avoiding previously played questions."""
     n = len(questions)
     quota = _resolve_quota(n, win_option)
     if n == 0:
@@ -75,12 +75,15 @@ def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[li
     if n == 1:
         return [questions[0]] * quota, [questions[0]] * quota
 
-    used = st.session_state.get("pro_used_q_nums", set())
-    fresh_indices = [i for i, q in enumerate(questions) if q.get("q_num", i) not in used]
+    used = st.session_state.get("pro_used_q_keys", set())
+    fresh_indices = [
+        i for i, q in enumerate(questions)
+        if (q.get("section", ""), q.get("q_num", i), q.get("question", "")[:40]) not in used
+    ]
 
-    # Reset used history once the entire question bank has been played
+    # Reset used history only after all 200 questions have been played
     if len(fresh_indices) < quota * 2:
-        st.session_state.pro_used_q_nums = set()
+        st.session_state.pro_used_q_keys = set()
         fresh_indices = list(range(n))
 
     random.shuffle(fresh_indices)
@@ -93,8 +96,11 @@ def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[li
         rotated = fresh_indices[1:] + fresh_indices[:1]
         idx_b = [rotated[i % len(fresh_indices)] for i in range(quota)]
 
-    newly_used = {questions[i].get("q_num", i) for i in (idx_a + idx_b)}
-    st.session_state.pro_used_q_nums = st.session_state.get("pro_used_q_nums", set()) | newly_used
+    newly_used = {
+        (questions[i].get("section", ""), questions[i].get("q_num", i), questions[i].get("question", "")[:40])
+        for i in (idx_a + idx_b)
+    }
+    st.session_state.pro_used_q_keys = st.session_state.get("pro_used_q_keys", set()) | newly_used
 
     return [questions[i] for i in idx_a], [questions[i] for i in idx_b]
 
@@ -104,7 +110,8 @@ def _init_pro_state() -> None:
         "pro_questions": [],
         "pro_queue_a": [],
         "pro_queue_b": [],
-        "pro_used_q_nums": set(),
+        "pro_used_q_keys": set(),
+        "pro_match_id": 1,
         "pro_q_idx": 0,
         "pro_q_idx_a": 0,
         "pro_q_idx_b": 0,
@@ -125,6 +132,7 @@ def _init_pro_state() -> None:
             st.session_state[key] = val
 
 def _reset_pro_match(clear_logs: bool = False) -> None:
+    st.session_state.pro_match_id = st.session_state.get("pro_match_id", 1) + 1
     st.session_state.pro_rope_offset = 0
     st.session_state.pro_score_a = 0
     st.session_state.pro_score_b = 0
@@ -139,7 +147,6 @@ def _reset_pro_match(clear_logs: bool = False) -> None:
     st.session_state.pro_queue_b = qb
     if clear_logs:
         st.session_state.pro_logs = []
-
 
 def _sync_pro_voice_params() -> None:
     """Executes queued voice actions from URL params or Python Sarvam Voice Commander."""
@@ -249,6 +256,8 @@ def render_pro_mode() -> None:
     if "_pending_pro_win" in st.session_state:
         st.session_state.pro_win_threshold = st.session_state.pop("_pending_pro_win")
     _sync_pro_voice_params()
+
+    match_id = st.session_state.pro_match_id
 
     if st.session_state.pro_show_csv_banner:
         if st.session_state.pro_logs:
@@ -657,7 +666,7 @@ def render_pro_mode() -> None:
             if options:
                 opt_cols = st.columns(2)
                 for o_i, opt_text in enumerate(options):
-                    if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_q{t_idx}_{o_i}", use_container_width=True):
+                   if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_m{match_id}_q{t_idx}_{o_i}", use_container_width=True):
                         is_tap_ok = _check_option_match(opt_text, current_q.get("answer", ""), options)
                         st.session_state.pro_logs.append(
                             {
@@ -689,9 +698,9 @@ def render_pro_mode() -> None:
 
 
             # Voice Buzzer (Advances this team's question on answer)
-            audio_val = st.audio_input(f"🎙️ Speak answer ({lang_name}) — auto-grades on Stop", key=f"{team_key}_q{t_idx}")
+            audio_val = st.audio_input(f"🎙️ Speak answer ({lang_name}) — auto-grades on Stop", key=f"{team_key}_m{match_id}_q{t_idx}")
             if audio_val is not None:
-                team_sig = f"{team_key}_q{t_idx}_{audio_val.name}_{audio_val.size}"
+                team_sig = f"{team_key}_m{match_id}_q{t_idx}_{audio_val.name}_{audio_val.size}"
                 if st.session_state.get(f"last_sig_{team_key}") != team_sig:
                     st.session_state[f"last_sig_{team_key}"] = team_sig
                     audio_val.seek(0)
