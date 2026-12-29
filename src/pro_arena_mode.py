@@ -67,7 +67,7 @@ def _check_option_match(chosen_text: str, expected_text: str, options: list[str]
 
 
 def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[list[dict], list[dict]]:
-    """Builds independent, non-colliding randomized question lists for Team Alpha and Team Omega."""
+    """Builds independent, non-colliding randomized question lists avoiding recently played questions."""
     n = len(questions)
     quota = _resolve_quota(n, win_option)
     if n == 0:
@@ -75,19 +75,28 @@ def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[li
     if n == 1:
         return [questions[0]] * quota, [questions[0]] * quota
 
-    indices = list(range(n))
-    random.shuffle(indices)
+    used = st.session_state.get("pro_used_q_nums", set())
+    fresh_indices = [i for i, q in enumerate(questions) if q.get("q_num", i) not in used]
 
-    if n >= quota * 2:
-        idx_a = indices[:quota]
-        idx_b = indices[quota : quota * 2]
+    # Reset used history once the entire question bank has been played
+    if len(fresh_indices) < quota * 2:
+        st.session_state.pro_used_q_nums = set()
+        fresh_indices = list(range(n))
+
+    random.shuffle(fresh_indices)
+
+    if len(fresh_indices) >= quota * 2:
+        idx_a = fresh_indices[:quota]
+        idx_b = fresh_indices[quota : quota * 2]
     else:
-        idx_a = [indices[i % n] for i in range(quota)]
-        rotated = indices[1:] + indices[:1]
-        idx_b = [rotated[i % n] for i in range(quota)]
+        idx_a = [fresh_indices[i % len(fresh_indices)] for i in range(quota)]
+        rotated = fresh_indices[1:] + fresh_indices[:1]
+        idx_b = [rotated[i % len(fresh_indices)] for i in range(quota)]
+
+    newly_used = {questions[i].get("q_num", i) for i in (idx_a + idx_b)}
+    st.session_state.pro_used_q_nums = st.session_state.get("pro_used_q_nums", set()) | newly_used
 
     return [questions[i] for i in idx_a], [questions[i] for i in idx_b]
-
 
 def _init_pro_state() -> None:
     defaults = {
@@ -95,6 +104,7 @@ def _init_pro_state() -> None:
         "pro_questions": [],
         "pro_queue_a": [],
         "pro_queue_b": [],
+        "pro_used_q_nums": set(),
         "pro_q_idx": 0,
         "pro_q_idx_a": 0,
         "pro_q_idx_b": 0,
@@ -114,8 +124,7 @@ def _init_pro_state() -> None:
         if key not in st.session_state:
             st.session_state[key] = val
 
-
-def _reset_pro_match(clear_logs: bool = False, full_reset: bool = False) -> None:
+def _reset_pro_match(clear_logs: bool = False) -> None:
     st.session_state.pro_rope_offset = 0
     st.session_state.pro_score_a = 0
     st.session_state.pro_score_b = 0
@@ -123,15 +132,6 @@ def _reset_pro_match(clear_logs: bool = False, full_reset: bool = False) -> None
     st.session_state.pro_q_idx_a = 0
     st.session_state.pro_q_idx_b = 0
     st.session_state.pro_tutor_chat = []
-
-    if full_reset:
-        st.session_state.pro_all_questions = []
-        st.session_state.pro_questions = []
-        st.session_state.pro_queue_a = []
-        st.session_state.pro_queue_b = []
-        st.session_state.pro_show_uploader = True
-        st.session_state.pro_logs = []
-        return
 
     pool = st.session_state.pro_questions or st.session_state.pro_all_questions
     qa, qb = _build_team_queues(pool, st.session_state.pro_win_threshold)
