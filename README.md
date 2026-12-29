@@ -30,67 +30,72 @@ Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at 
 ```mermaid
 flowchart TD
     subgraph User_Interface_Layer["User Interface Layer - Tri-Mode Gateway"]
-        A["app.py - Tri-Mode Streamlit Gateway"] e1@-->|"Select Battle Mode"| B{"Arena Mode Router"}
-        V["src/voice_control.py - Web Speech API"] e2@-->|"Hands-Free Voice Commands"| A
+        A["app.py - Tri-Mode Streamlit Gateway"]
+        V["src/voice_control.py - Web Speech API"]
     end
 
     subgraph Classic_Mode_Layer["Way 1: Classic Mode - 18 Academic Tracks"]
-        B e3@-->|"⚡ Classic Mode"| C["src/engine.py - Parameterized Generator"]
-        C e4@-->|"50+ Non-Repeating Questions"| D["Bilingual Question Card State"]
+        B{"Arena Mode Router"}
+        C["src/engine.py - Parameterized Generator"]
+        D["Bilingual Question Card State"]
     end
 
     subgraph QR_Room_Layer["Way 2: 2-Phone QR Room & Spectator Sync"]
-        B e21@-->|"📱 2-Phone QR Room"| Q1["src/multiplayer_rooms.py - QR & Room Store"]
-        Q1 e22@-->|"Team A / Team B / Spectator Sync"| D
+        Q1["src/multiplayer_rooms.py - QR & Room Store"]
     end
 
     subgraph Pro_Mode_Layer["Way 3: AI Pro Mode - PDF, Image & Voice"]
-        B e5@-->|"🚀 AI Pro Mode"| P1["src/pro_arena_mode.py - Multimodal Arena"]
-        P1 e6@-->|"Upload Exam PDF / Photo"| P2["Sarvam Vision - Document AI"]
-        P2 e7@-->|"Extract MCQs & Options"| D
-        P1 e8@-->|"Team Voice Buzzer"| P3["Saaras v3 / v2 & Sarvam Dictate"]
-        P3 e9@-->|"~44ms Grading"| P4["Sarvam Prism - Decisions API"]
+        P1["src/pro_arena_mode.py - Multimodal Arena"]
+        P2["Sarvam Vision - Document AI"]
+        P3["Saaras v3 / v2 & Sarvam Dictate"]
+        P4["Sarvam Prism - Decisions API"]
     end
 
     subgraph Sarvam_AI_Layer["Sarvam AI Integration Layer - 11 Models"]
-        D e10@-->|"Formal / Colloquial"| E["Sarvam Translate & Mayura"]
-        D e11@-->|"Read Aloud & Voice Clone"| F["Bulbul v2 / v3 TTS"]
-        D e12@-->|"AI Step & Tutor Chat"| G["Sarvam-105B & Conversations"]
+        E["Sarvam Translate & Mayura"]
+        F["Bulbul v2 / v3 TTS"]
+        G["Sarvam-105B & Conversations"]
     end
 
     subgraph Arena_Rendering_Layer["3D Stadium & Telemetry Layer"]
-        D e13@-->|"Tap Answer & Rope Physics"| H["src/ui_components.py - 3D HTML5 Canvas"]
-        P4 e14@-->|"Voice Score & Rope Pull"| H
-        E e15@-->|"Bilingual Text"| H
-        F e16@-->|"Native Speaker Audio"| H
-        G e17@-->|"Code-Mixed Explanation"| H
-        H e18@-->|"Web Audio SFX & Score"| I{"Match Status"}
-        I e19@-->|"Next Round"| D
-        I e20@-->|"Match Complete"| J["CSV Telemetry & Results Export"]
+        H["src/ui_components.py - 3D HTML5 Canvas"]
+        I{"Match Status"}
+        J["CSV Telemetry & Results Export"]
     end
 
-    e1@{ animate: true }
-    e2@{ animate: true }
-    e3@{ animate: true }
-    e4@{ animate: true }
-    e5@{ animate: true }
-    e6@{ animate: true }
-    e7@{ animate: true }
-    e8@{ animate: true }
-    e9@{ animate: true }
-    e10@{ animate: true }
-    e11@{ animate: true }
-    e12@{ animate: true }
-    e13@{ animate: true }
-    e14@{ animate: true }
-    e15@{ animate: true }
-    e16@{ animate: true }
-    e17@{ animate: true }
-    e18@{ animate: true }
-    e19@{ animate: true }
-    e20@{ animate: true }
-    e21@{ animate: true }
-    e22@{ animate: true }
+    %% Gateway & Routing
+    V -.->|"Hands-Free Voice Commands"| A
+    A ==>|"Select Battle Mode"| B
+
+    %% Way 1: Classic Mode
+    B -->|"⚡ Classic Mode"| C
+    C -->|"50+ Non-Repeating Questions"| D
+
+    %% Way 2: 2-Phone QR Room
+    B -->|"📱 2-Phone QR Room"| Q1
+    Q1 -->|"Team A / Team B / Spectator Sync"| D
+
+    %% Way 3: AI Pro Mode
+    B -->|"🚀 AI Pro Mode"| P1
+    P1 -->|"Upload Exam PDF / Photo"| P2
+    P2 -->|"Extract MCQs & Options"| D
+    P1 -->|"Team Voice Buzzer"| P3
+    P3 -->|"~44ms Grading"| P4
+
+    %% Sarvam AI Services
+    D -->|"Formal / Colloquial"| E
+    D -->|"Read Aloud & Voice Clone"| F
+    D -->|"AI Step & Tutor Chat"| G
+
+    %% 3D Stadium & Match Loop
+    D ==>|"Tap Answer & Rope Physics"| H
+    P4 ==>|"Voice Score & Rope Pull"| H
+    E -.->|"Bilingual Text"| H
+    F -.->|"Native Speaker Audio"| H
+    G -.->|"Code-Mixed Explanation"| H
+    H -->|"Web Audio SFX & Score"| I
+    I -->|"Next Round"| D
+    I ==>|"Match Complete"| J
 ```
 
 ## Key Capabilities & Sarvam AI Integrations (11 Models)
