@@ -23,6 +23,21 @@ st.set_page_config(
 
 inject_kiosk_css()
 
+if not st.session_state.get("authenticated") and "room" not in st.query_params:
+    st.markdown("### 🪢 Sarvam Tug-of-War Arena — Demo Login")
+    with st.form("demo_login_form"):
+        u = st.text_input("Username")
+        p = st.text_input("Password", type="password")
+        if st.form_submit_button("Enter Arena", type="primary"):
+            expected_u = str(st.secrets["DEMO_USER"]).strip()
+            expected_p = str(st.secrets["DEMO_PASS"]).strip()
+            if u.strip() == expected_u and p.strip() == expected_p:
+                st.session_state.authenticated = True
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
+    st.stop()
+
 STREAMS = (
     "Brain Training - Logical Reasoning & IQ Puzzles",
     "Class 1 (Add & Subtract ≤ 10)",
