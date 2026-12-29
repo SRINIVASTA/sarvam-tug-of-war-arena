@@ -100,29 +100,40 @@ def _parse_structured_exam_text(raw_text: str) -> list[dict]:
         q_num = int(m_q.group(1))
         body = m_q.group(2).strip()
 
-        ans_match = re.search(r"\n(?:Correct\s+)?Ans(?:wer)?\s*[:\-]\s*(.+)$", body, flags=re.I | re.S)
+        # Match Answer line anywhere after options (supports Ans:, Answer:, Ans., Correct Answer:, (B), B), etc.)
+        ans_match = re.search(
+            r"(?:^|\n|\s+)(?:Correct\s+)?Ans(?:wer)?(?:\s*Key)?\s*[:\-\.\)]\s*(.+)$",
+            body,
+            flags=re.I | re.S,
+        )
         ans_text = ans_match.group(1).strip().replace("\n", " ") if ans_match else ""
         body_no_ans = body[: ans_match.start()].strip() if ans_match else body
 
-        opt_parts = re.split(r"\n(?=\(?[A-Da-d][\.\)]\s+)", body_no_ans)
+        # Split options whether on separate lines or inline (A) ... B) ... C) ... D) ...)
+        opt_parts = re.split(r"(?:\n|\s+)(?=\(?[A-Da-d][\.\)]\s+)", body_no_ans)
         q_stem = opt_parts[0].replace("\n", " ").strip()
         options = [p.replace("\n", " ").strip() for p in opt_parts[1:5]]
 
         if len(options) >= 2:
-            final_ans = ans_text
+            final_ans = ""
+            ans_clean = ans_text.lower().strip()
+            # Extract option letter if answer starts with (B), B), B., or is just "b"
+            m_letter = re.match(r"^\(?([a-d])(?:[\.\)\s:\-]|$)", ans_clean)
+            ans_letter = m_letter.group(1) if m_letter else ""
+            ans_stripped = re.sub(r"^\(?[a-d][\.\)]\s*", "", ans_clean).strip()
+
             for opt in options:
-                opt_clean = opt.lower()
-                ans_clean = ans_text.lower()
-                if ans_clean and (
-                    ans_clean == opt_clean
-                    or opt_clean.startswith(ans_clean[:2])
-                    or ans_clean in opt_clean
-                ):
+                opt_clean = opt.lower().strip()
+                opt_stripped = re.sub(r"^\(?[a-d][\.\)]\s*", "", opt_clean).strip()
+                if ans_letter and re.match(rf"^\(?{ans_letter}[\.\)]", opt_clean):
                     final_ans = opt
                     break
-            if not final_ans:
-                final_ans = options[0]
+                if ans_stripped and (ans_stripped == opt_stripped or ans_stripped in opt_stripped or opt_stripped in ans_stripped):
+                    final_ans = opt
+                    break
 
+            if not final_ans:
+                final_ans = ans_text if ans_text else options[0]
             prefix = f"[{sec_label} • Q{q_num}] " if sec_label != "General" else f"[Q{q_num}] "
             parsed_questions.append(
                 {
@@ -251,7 +262,7 @@ def transcribe_team_voice(
     """Transcribes spoken audio using Sarvam Saaras with verified v3/v2 fallback."""
     client = get_client()
     last_err = None
-    for candidate_model in dict.fromkeys((model, "saaras:v3", "saaras:v2")):
+    for candidate_model in dict.fromkeys((model, "saaras:v3", "saaras:v4")):
         try:
             kwargs = {
                 "file": ("recording.wav", io.BytesIO(audio_bytes), "audio/wav"),
@@ -549,9 +560,18 @@ def parse_arena_voice_command(audio_bytes: bytes, lang_code: str = "en-IN") -> d
         if kw in low:
             return {"action": "set_language", "value": target_lbl, "transcript": clean}
 
-    for q_num in ("50", "20", "10", "7", "5", "3"):
-        if f"{q_num} question" in low or f"set {q_num}" in low:
-            return {"action": "set_questions", "value": q_num, "transcript": clean}
+    word_to_q = {
+        "50": "50", "fifty": "50",
+        "20": "20", "twenty": "20",
+        "10": "10", "ten": "10",
+        "7": "7", "seven": "7",
+        "5": "5", "five": "5",
+        "3": "3", "three": "3",
+        "max": "Max", "maximum": "Max",
+    }
+    for word, q_val in word_to_q.items():
+        if re.search(rf"\b{word}\b", low):
+            return {"action": "set_questions", "value": q_val, "transcript": clean}
 
     client = get_client()
     prompt = (
