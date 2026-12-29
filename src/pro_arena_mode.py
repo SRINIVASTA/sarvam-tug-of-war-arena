@@ -339,17 +339,32 @@ def render_pro_mode() -> None:
                     st.warning("🎙️ No speech detected—speak clearly after tapping the mic, then tap Stop.")
                 else:
                     st.info(f"🎙️ **Heard:** _{heard}_ → **Action:** `{act}`")
+                    heard_clean = f" {heard.lower().strip('.!?,')} "
+                    word_nums = {
+                        "three": 3, "3": 3,
+                        "five": 5, "5": 5,
+                        "seven": 7, "7": 7,
+                        "ten": 10, "10": 10,
+                        "twenty": 20, "20": 20,
+                        "fifty": 50, "50": 50,
+                        "max": "Max", "maximum": "Max", "all": "Max",
+                    }
+                    detected_win = next(
+                        (num for word, num in word_nums.items() if f" {word} " in heard_clean),
+                        None,
+                    )
+
                     if act == "open_upload":
                         st.session_state.pro_show_uploader = True
                         st.rerun()
                     elif act == "set_language" and val in INDIC_LANGUAGES:
                         st.session_state["_pending_pro_lang"] = val
                         st.rerun()
-                    elif act == "set_questions" or "max" in heard.lower():
+                    elif act == "set_questions" or detected_win is not None:
                         parsed_win = (
-                            "Max"
-                            if ("max" in val.lower() or "max" in heard.lower())
-                            else (int(val) if val.isdigit() else None)
+                            detected_win
+                            if detected_win is not None
+                            else ("Max" if "max" in val.lower() else (int(val) if val.isdigit() else None))
                         )
                         if parsed_win in WIN_OPTIONS:
                             st.session_state["_pending_pro_win"] = parsed_win
