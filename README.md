@@ -8,7 +8,7 @@ An interactive, multilingual STEM & exam competition arena built with **Python**
 
 ## Live Links & Demo
 
-- **Live App:** [Launch Sarvam Tug-of-War Arena](https://streamlit.app)
+- **Live App:** [Launch Sarvam Tug-of-War Arena](https://sarvam-tug-of-war-arena-xomwrmpdfaehkunvkyfizy.streamlit.app)
 - **Sample Exam PDF (AI Pro Mode):** [Download NCC & NSS 200 MCQs PDF](assets/NSS%2CNCC%20200%20MCQS.pdf)
 - **Supported Languages (10):** Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia
 
