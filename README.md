@@ -3,13 +3,19 @@
 An interactive, multilingual STEM & exam competition arena built with **Python**, **Streamlit**, and **11 Sarvam AI Models** for the **Sarvam Year-End Hackathon 2026**. Two teams compete head-to-head on a 3D perspective stadium canvas in **English + 10 Indian Languages** across three battle modes:
 
 - **⚡ Classic Mode (18 Tracks):** Instant parameterized split-screen STEM & aptitude battles across Indian school, intermediate, B.Tech, and competitive exam tracks.
-- **🚀 AI Pro Mode (11 Sarvam Models):** Custom exam PDF and camera screenshot battles with real-time Indian-language voice buzzers, sub-50ms AI answer verification, formal/colloquial translation, and a conversational bilingual AI tutor.
+- **🚀 AI Pro Mode (11 Sarvam Models):** Upload any exam PDF (or download the bundled sample [`assets/NSS,NCC 200 MCQS.pdf`](assets/NSS%2CNCC%20200%20MCQS.pdf) directly inside the app) or snap a single-problem photo. Features automatic section detection (e.g., NCC / NSS), independent randomized question queues per team (`3, 5, 7, 10, 20, 50, or Max` questions/team), real-time Indian-language voice buzzers, sub-50ms AI answer verification, formal/colloquial translation, and a conversational bilingual AI tutor.
 - **📱 2-Phone QR Room & Spectator Mode:** Instant QR-code multiplayer rooms where Player 1 joins as Team A, Player 2 scans to join Team B on a separate phone, and additional devices/smartboards watch live in Spectator Mode with 1.5-second synced 3D rope physics.
 
 ## Live Links & Demo
 
-- **Live App:** [Launch Sarvam Tug-of-War Arena](https://sarvam-tug-of-war-arena-xomwrmpdfaehkunvkyfizy.streamlit.app/)
+- **Live App:** [Launch Sarvam Tug-of-War Arena](https://streamlit.app)
+- **Sample Exam PDF (AI Pro Mode):** [Download NCC & NSS 200 MCQs PDF](assets/NSS%2CNCC%20200%20MCQS.pdf)
 - **Supported Languages (10):** Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia
+
+### 🧪 Quick Start: Testing AI Pro Mode
+1. Open the app above and select **🚀 AI Pro Mode (11 Sarvam Models)**.
+2. Click **📥 Download Sample Exam PDF (NCC & NSS 200 MCQS)** in Step 1 (or upload any MCQ PDF), then click **⚡ Generate Exam Battle**.
+3. Choose a match length (**3, 5, 7, 10, 20, 50, or Max**) and language, then compete head-to-head with independent randomized question cards and voice buzzers for **Team Alpha** and **Team Omega**.
 
 ### Watch the Demo Walkthrough
 [![Watch Sarvam Tug-of-War Arena Demo](https://img.youtube.com/vi/U-Uhpo4_A_c/hqdefault.jpg)](https://youtu.be/U-Uhpo4_A_c)
@@ -137,6 +143,7 @@ sarvam-tug-of-war-arena/
 ├── assets/
 │   ├── desktop.png             # Split-screen 3D stadium UI screenshot
 │   └── hackathon-badge.png     # Official Sarvam Hackathon participant badge
+│   └── NSS,NCC 200 MCQS.pdf      # Sample 200-question bilingual exam PDF for AI Pro Mode
 ├── src/
 │   ├── engine.py               # Parameterized problem generator (50+ questions/track)
 │   ├── multiplayer_rooms.py    # QR code room invite & 1.5s synced multiplayer/spectator state
