@@ -257,6 +257,29 @@ def render_pro_mode() -> None:
         st.session_state.pro_win_threshold = st.session_state.pop("_pending_pro_win")
     _sync_pro_voice_params()
 
+    # Hide floating Classic Mode Web Speech ("🎙️ Voice: OFF/ON") button in AI Pro Mode
+    st.markdown(
+        """
+        <style>
+        #sarvam-voice-btn, #voice-toggle-btn, .sarvam-voice-pill { display: none !important; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.components.v1.html(
+        """
+        <script>
+        const doc = window.parent.document;
+        doc.querySelectorAll('button, div').forEach(el => {
+            if (el.innerText && el.innerText.trim().startsWith('🎙️ Voice:')) {
+                el.style.display = 'none';
+            }
+        });
+        </script>
+        """,
+        height=0,
+    )
+
     match_id = st.session_state.pro_match_id
 
     if st.session_state.pro_show_csv_banner:
