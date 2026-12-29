@@ -40,6 +40,32 @@ def _resolve_quota(total_questions: int, win_option: int | str) -> int:
     return int(win_option)
 
 
+# 👇 PASTE _check_option_match RIGHT HERE 👇
+def _check_option_match(chosen_text: str, expected_text: str, options: list[str]) -> bool:
+    c = chosen_text.strip().lower().removeprefix("option").strip()
+    e = expected_text.strip().lower().replace("answer:", "").strip()
+    if not e or e == "verify with ai tutor":
+        return False
+
+    # If user spoke just a letter ("a", "b", "c", "d"), expand it to that option's full text
+    if len(c) == 1 and c in {"a", "b", "c", "d"}:
+        for opt in options:
+            if opt.strip().lower().startswith((f"{c})", f"{c}.")):
+                c = opt.strip().lower()
+                break
+
+    clean_c = c.split(")", 1)[-1].strip() if len(c) > 2 and c[1] in ").:" else c
+    clean_e = e.split(")", 1)[-1].strip() if len(e) > 2 and e[1] in ").:" else e
+
+    if clean_c == clean_e or (clean_e and clean_e in clean_c) or (clean_c and clean_c in clean_e):
+        return True
+
+    if len(clean_e) == 1 and clean_e in {"a", "b", "c", "d"}:
+        return c.startswith((f"{clean_e})", f"{clean_e}.")) or c == clean_e
+
+    return False
+
+
 def _build_team_queues(questions: list[dict], win_option: int | str) -> tuple[list[dict], list[dict]]:
     """Builds independent, non-colliding randomized question lists for Team Alpha and Team Omega."""
     n = len(questions)
@@ -615,9 +641,7 @@ def render_pro_mode() -> None:
                 opt_cols = st.columns(2)
                 for o_i, opt_text in enumerate(options):
                     if opt_cols[o_i % 2].button(opt_text, key=f"tap_{team_key}_q{t_idx}_{o_i}", use_container_width=True):
-                        expected = current_q["answer"].strip().lower()
-                        chosen = opt_text.strip().lower()
-                        is_tap_ok = (chosen == expected) or (expected in chosen) or (chosen in expected)
+                        is_tap_ok = _check_option_match(opt_text, current_q.get("answer", ""), options)
                         st.session_state.pro_logs.append(
                             {
                                 "Team": team_label,
@@ -640,11 +664,12 @@ def render_pro_mode() -> None:
                             else:
                                 st.session_state.pro_score_b += 1
                         else:
-                            st.toast(f"❌ {team_label}: Wrong! Answer: {current_q['answer']}", icon="⚠️")
+                            st.toast(f"❌ {team_label}: Incorrect!", icon="⚠️")
 
                         st.session_state[idx_state_key] += 1
                         st.session_state.pro_tutor_chat = []
                         st.rerun()
+
 
             # Voice Buzzer (Advances this team's question on answer)
             audio_val = st.audio_input(f"🎙️ Speak answer ({lang_name}) — auto-grades on Stop", key=f"{team_key}_q{t_idx}")
@@ -668,6 +693,11 @@ def render_pro_mode() -> None:
                         expected_answer=current_q["answer"],
                         spoken_text=transcript,
                     )
+                    if not is_correct:
+                        cleaned_spoken = transcript.strip().lower().removeprefix("option").strip()
+                        if _check_option_match(cleaned_spoken, current_q.get("answer", ""), options):
+                            is_correct = True
+                            conf = max(conf, 0.95)
 
                     st.session_state.pro_logs.append(
                         {
@@ -683,7 +713,6 @@ def render_pro_mode() -> None:
                             "Prism_Confidence": round(conf, 3),
                         }
                     )
-
                     if is_correct:
                         st.toast(f"✅ {team_label}: Correct! ({conf:.0%})", icon="🔥")
                         st.session_state.pro_rope_offset += pull_dir
@@ -692,7 +721,7 @@ def render_pro_mode() -> None:
                         else:
                             st.session_state.pro_score_b += 1
                     else:
-                        st.toast(f"❌ {team_label}: Wrong! Answer: {current_q['answer']}", icon="⚠️")
+                        st.toast(f"❌ {team_label}: Incorrect!", icon="⚠️")
 
                     st.session_state[idx_state_key] += 1
                     st.session_state.pro_tutor_chat = []
