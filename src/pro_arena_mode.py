@@ -183,8 +183,8 @@ def _sync_pro_voice_params() -> None:
                 st.rerun()
 
     if cmd == "reset":
-        _reset_pro_match(clear_logs=True, full_reset=True)
-        st.toast("🎙️ Full Reset — Upload a new PDF or Image!", icon="🔄")
+        _reset_pro_match(clear_logs=True)
+        st.toast("🎙️ Match Reset — New questions dealt!", icon="🔄")
         st.rerun()
 
     if cmd == "upload":
@@ -297,8 +297,9 @@ def render_pro_mode() -> None:
     with top_c4:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.button("🔄 Reset", key="pro_top_reset", use_container_width=True):
-            _reset_pro_match(clear_logs=True, full_reset=True)
+            _reset_pro_match(clear_logs=True)
             st.rerun()
+
 
     with top_c5:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
@@ -372,7 +373,7 @@ def render_pro_mode() -> None:
                             _reset_pro_match(clear_logs=False)
                             st.rerun()
                     elif act == "reset_match":
-                        _reset_pro_match(clear_logs=True, full_reset=True)
+                        _reset_pro_match(clear_logs=True)
                         st.rerun()
                     elif act == "download_csv":
                         st.session_state.pro_show_csv_banner = True
