@@ -9,13 +9,19 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Wake Streamlit App with Headless Browser
+      - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Visit Live App
+
+      - name: Install Playwright & Chromium
         run: |
+          npm init -y
+          npm install playwright
           npx playwright install chromium --with-deps
+
+      - name: Visit Live Streamlit App
+        run: |
           node -e '
             const { chromium } = require("playwright");
             (async () => {
@@ -29,5 +35,6 @@ jobs:
                 await page.waitForTimeout(15000);
               }
               await browser.close();
+              console.log("Streamlit app pinged successfully!");
             })();
           '
