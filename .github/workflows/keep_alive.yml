@@ -21,13 +21,13 @@ jobs:
             (async () => {
               const browser = await chromium.launch();
               const page = await browser.newPage();
-              await page.goto("https://sarvam-tug-of-war-arena-xomwrmpdfaehkunvkyfizy.streamlit.app", { waitUntil: "networkidle", timeout: 60000 });
+              await page.goto("https://sarvam-tug-of-war-arena-xomwrmpdfaehkunvkyfizy.streamlit.app/", { waitUntil: "domcontentloaded", timeout: 60000 });
+              await page.waitForTimeout(8000);
               const wakeBtn = page.locator("button:has-text(\"Yes, get this app back up\")");
               if (await wakeBtn.count() > 0) {
                 await wakeBtn.first().click();
                 await page.waitForTimeout(15000);
               }
-              await page.waitForTimeout(5000);
               await browser.close();
             })();
           '
