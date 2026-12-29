@@ -118,11 +118,11 @@ flowchart TD
 
 ## Key Capabilities & Sarvam AI Integrations (11 Models)
 
-- **Document AI (`Sarvam Vision` & `Document AI`)**: Parses uploaded exam PDFs (up to 50 MCQs) and single-problem camera screenshots into live bilingual battle rounds.
-- **Speech-to-Text (`Saaras v3` / `v2` & `Sarvam Dictate`)**: Powers split-screen team voice buzzers across 10 Indian languages alongside structured long-answer dictation and code-mixed arena voice commands.
+- **Document AI (`Sarvam Vision` & `Document AI`)**: Parses uploaded exam PDFs (200+ MCQs with automatic section detection) and single-problem camera screenshots into independent, randomized bilingual battle queues for Team Alpha and Team Omega.
+- **Speech-to-Text (`Saaras v3` / `v4` & `Sarvam Dictate`)**: Powers split-screen team voice buzzers across 10 Indian languages alongside structured long-answer dictation and hands-free arena voice commands.
 - **Sub-50ms Answer Verification (`Sarvam Prism`)**: Evaluates spoken student answers against expected solutions in ~44 ms via `decisions.create` to trigger real-time 3D rope pulls.
 - **Dual-Style Translation (`Sarvam Translate` & `Mayura`)**: Translates questions on the fly into Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, and Odia—switching between formal academic translation and colloquial/code-mixed phrasing.
-- **Native TTS & Voice Cloning (`Bulbul v2` / `v3` & `Content Studio APIs`)**: Reads questions aloud (`🔊 Read Aloud`) using native Indian speaker voices (`anushka`, `priya`, `abhilash`, `manisha`, `vidya`) with automatic model fallback and optional teacher voice cloning.
+- **Native TTS & Voice Cloning (`Bulbul v3` / `v4-flash` & `Content Studio APIs`)**: Reads questions aloud (`🔊 Read Aloud`) using native Indian speaker voices (`anushka`, `priya`, `abhilash`, `manisha`, `vidya`) with automatic model fallback and optional teacher voice cloning.
 - **Conversational AI Tutor (`Sarvam-105B`, `105B Conversations` & `Token Factory`)**: Structures extracted PDF questions into JSON battle cards and powers both on-demand step-by-step hints (`💡 AI Step`) and an interactive post-round bilingual doubt-clearing chat drawer.
 - **2-Phone QR Room, Spectator Mode & 3D Stadium**: Combines instant QR-code remote multiplayer (Team A host, Team B guest, and live dual-question Spectator view), dark-mode split-screen UI, HTML5 Canvas rope physics, Web Audio SFX, Web Speech voice commands, and CSV match telemetry export.
 
