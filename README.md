@@ -29,73 +29,85 @@ Built and maintained by **T A Srinivas ([@SRINIVASTA](https://github.com))** at 
 
 ```mermaid
 flowchart TD
-    subgraph User_Interface_Layer["User Interface Layer - Tri-Mode Gateway"]
-        A["app.py - Tri-Mode Streamlit Gateway"]
-        V["src/voice_control.py - Web Speech API"]
+    subgraph UI_Layer["Gateway Layer"]
+        A["app.py Gateway"]
+        V["voice_control.py"]
     end
 
-    subgraph Classic_Mode_Layer["Way 1: Classic Mode - 18 Academic Tracks"]
-        B{"Arena Mode Router"}
-        C["src/engine.py - Parameterized Generator"]
-        D["Bilingual Question Card State"]
+    subgraph Classic_Layer["Track Engine"]
+        B{"Mode Router"}
+        C["engine.py"]
+        D["Question Card State"]
     end
 
-    subgraph QR_Room_Layer["Way 2: 2-Phone QR Room & Spectator Sync"]
-        Q1["src/multiplayer_rooms.py - QR & Room Store"]
+    subgraph QR_Layer["Multiplayer Sync"]
+        Q1["multiplayer_rooms.py"]
     end
 
-    subgraph Pro_Mode_Layer["Way 3: AI Pro Mode - PDF, Image & Voice"]
-        P1["src/pro_arena_mode.py - Multimodal Arena"]
-        P2["Sarvam Vision - Document AI"]
-        P3["Saaras v3 / v2 & Sarvam Dictate"]
-        P4["Sarvam Prism - Decisions API"]
+    subgraph Pro_Layer["Multimodal Arena"]
+        P1["pro_arena_mode.py"]
+        P2["Document AI"]
+        P3["Saaras STT"]
+        P4["Prism Decisions"]
     end
 
-    subgraph Sarvam_AI_Layer["Sarvam AI Integration Layer - 11 Models"]
-        E["Sarvam Translate & Mayura"]
-        F["Bulbul v2 / v3 TTS"]
-        G["Sarvam-105B & Conversations"]
+    subgraph AI_Layer["Sarvam AI Models"]
+        E["Translate & Mayura"]
+        F["Bulbul TTS"]
+        G["Sarvam-105B"]
     end
 
-    subgraph Arena_Rendering_Layer["3D Stadium & Telemetry Layer"]
-        H["src/ui_components.py - 3D HTML5 Canvas"]
+    subgraph Render_Layer["3D Stadium & Export"]
+        H["ui_components.py"]
         I{"Match Status"}
-        J["CSV Telemetry & Results Export"]
+        J["CSV Export"]
     end
 
-    %% Gateway & Routing
-    V -.->|"Hands-Free Voice Commands"| A
-    A ==>|"Select Battle Mode"| B
+    V e2@-->|"Voice Commands"| A
+    A e1@-->|"Select Mode"| B
+    B e3@-->|"Classic"| C
+    C e4@-->|"Generate MCQs"| D
+    B e21@-->|"QR Room"| Q1
+    Q1 e22@-->|"Sync State"| D
+    B e5@-->|"AI Pro"| P1
+    P1 e6@-->|"Upload File"| P2
+    P2 e7@-->|"Extract MCQs"| D
+    P1 e8@-->|"Voice Buzzer"| P3
+    P3 e9@-->|"Fast Grade"| P4
+    D e10@-->|"Translate"| E
+    D e11@-->|"Read Aloud"| F
+    D e12@-->|"AI Tutor"| G
+    D e13@-->|"Rope Physics"| H
+    P4 e14@-->|"Voice Pull"| H
+    E e15@-->|"Bilingual UI"| H
+    F e16@-->|"Audio Stream"| H
+    G e17@-->|"Step Hints"| H
+    H e18@-->|"Update Score"| I
+    I e19@-->|"Next Round"| D
+    I e20@-->|"Finish Match"| J
 
-    %% Way 1: Classic Mode
-    B -->|"⚡ Classic Mode"| C
-    C -->|"50+ Non-Repeating Questions"| D
-
-    %% Way 2: 2-Phone QR Room
-    B -->|"📱 2-Phone QR Room"| Q1
-    Q1 -->|"Team A / Team B / Spectator Sync"| D
-
-    %% Way 3: AI Pro Mode
-    B -->|"🚀 AI Pro Mode"| P1
-    P1 -->|"Upload Exam PDF / Photo"| P2
-    P2 -->|"Extract MCQs & Options"| D
-    P1 -->|"Team Voice Buzzer"| P3
-    P3 -->|"~44ms Grading"| P4
-
-    %% Sarvam AI Services
-    D -->|"Formal / Colloquial"| E
-    D -->|"Read Aloud & Voice Clone"| F
-    D -->|"AI Step & Tutor Chat"| G
-
-    %% 3D Stadium & Match Loop
-    D ==>|"Tap Answer & Rope Physics"| H
-    P4 ==>|"Voice Score & Rope Pull"| H
-    E -.->|"Bilingual Text"| H
-    F -.->|"Native Speaker Audio"| H
-    G -.->|"Code-Mixed Explanation"| H
-    H -->|"Web Audio SFX & Score"| I
-    I -->|"Next Round"| D
-    I ==>|"Match Complete"| J
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+    e6@{ animate: true }
+    e7@{ animate: true }
+    e8@{ animate: true }
+    e9@{ animate: true }
+    e10@{ animate: true }
+    e11@{ animate: true }
+    e12@{ animate: true }
+    e13@{ animate: true }
+    e14@{ animate: true }
+    e15@{ animate: true }
+    e16@{ animate: true }
+    e17@{ animate: true }
+    e18@{ animate: true }
+    e19@{ animate: true }
+    e20@{ animate: true }
+    e21@{ animate: true }
+    e22@{ animate: true }
 ```
 
 ## Key Capabilities & Sarvam AI Integrations (11 Models)
