@@ -115,20 +115,32 @@ def _init_pro_state() -> None:
             st.session_state[key] = val
 
 
-def _reset_pro_match(clear_logs: bool = False) -> None:
+def _reset_pro_match(clear_logs: bool = False, full_reset: bool = False) -> None:
     st.session_state.pro_rope_offset = 0
     st.session_state.pro_score_a = 0
     st.session_state.pro_score_b = 0
     st.session_state.pro_q_idx = 0
     st.session_state.pro_q_idx_a = 0
     st.session_state.pro_q_idx_b = 0
+    st.session_state.pro_tutor_chat = []
+
+    if full_reset:
+        st.session_state.pro_all_questions = []
+        st.session_state.pro_questions = []
+        st.session_state.pro_queue_a = []
+        st.session_state.pro_queue_b = []
+        st.session_state.pro_show_uploader = True
+        st.session_state.pro_logs = []
+        return
+
     pool = st.session_state.pro_questions or st.session_state.pro_all_questions
     qa, qb = _build_team_queues(pool, st.session_state.pro_win_threshold)
     st.session_state.pro_queue_a = qa
     st.session_state.pro_queue_b = qb
-    st.session_state.pro_tutor_chat = []
     if clear_logs:
         st.session_state.pro_logs = []
+
+
 def _sync_pro_voice_params() -> None:
     """Executes queued voice actions from URL params or Python Sarvam Voice Commander."""
     qp = st.query_params
@@ -171,8 +183,8 @@ def _sync_pro_voice_params() -> None:
                 st.rerun()
 
     if cmd == "reset":
-        _reset_pro_match(clear_logs=True)
-        st.toast("🎙️ Match Reset!", icon="🔄")
+        _reset_pro_match(clear_logs=True, full_reset=True)
+        st.toast("🎙️ Full Reset — Upload a new PDF or Image!", icon="🔄")
         st.rerun()
 
     if cmd == "upload":
@@ -210,27 +222,16 @@ def _sync_pro_voice_params() -> None:
         pull_dir = -1 if is_alpha else 1
         team_label = "🔵 TEAM ALPHA" if is_alpha else "🟡 TEAM OMEGA"
 
-        matched_opt = val
-        for opt_text in options:
-            if val in {"a", "b", "c", "d"} and opt_text.strip().lower().startswith(f"{val})"):
-                matched_opt = opt_text
-                break
-            if val and val in opt_text.lower():
-                matched_opt = opt_text
-                break
-
-        expected = current_q["answer"].strip().lower()
-        chosen = matched_opt.strip().lower()
-        is_ok = (chosen == expected) or (expected in chosen) or (chosen in expected)
+        is_ok = _check_option_match(val, current_q.get("answer", ""), options)
         if is_ok:
-            st.toast(f"✅ {team_label}: Correct ({matched_opt})!", icon="🔥")
+            st.toast(f"✅ {team_label}: Correct!", icon="🔥")
             st.session_state.pro_rope_offset += pull_dir
             if is_alpha:
                 st.session_state.pro_score_a += 1
             else:
                 st.session_state.pro_score_b += 1
         else:
-            st.toast(f"❌ {team_label}: Wrong ({matched_opt})", icon="⚠️")
+            st.toast(f"❌ {team_label}: Incorrect!", icon="⚠️")
 
         if is_alpha:
             st.session_state.pro_q_idx_a += 1
@@ -296,7 +297,7 @@ def render_pro_mode() -> None:
     with top_c4:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.button("🔄 Reset", key="pro_top_reset", use_container_width=True):
-            _reset_pro_match(clear_logs=True)
+            _reset_pro_match(clear_logs=True, full_reset=True)
             st.rerun()
 
     with top_c5:
@@ -371,7 +372,7 @@ def render_pro_mode() -> None:
                             _reset_pro_match(clear_logs=False)
                             st.rerun()
                     elif act == "reset_match":
-                        _reset_pro_match(clear_logs=True)
+                        _reset_pro_match(clear_logs=True, full_reset=True)
                         st.rerun()
                     elif act == "download_csv":
                         st.session_state.pro_show_csv_banner = True
